@@ -2335,11 +2335,19 @@ async function clubsLoad(first, quiet) {
     }
     if (quiet && before === JSON.stringify(cloud.resas)) return;
     if (!first) cloudRender();
-  } catch (e) { console.warn(e); cloud.clubsErr = e.message || String(e); if (!quiet && !first) toast('Réservations : connexion impossible.'); }
+  } catch (e) { console.warn(e); cloud.clubsErr = e.message || String(e); if (!quiet && !first) toast(resaErrMsg(e)); }
+}
+// Message clair selon l'erreur (table pas encore créée, droits, réseau)
+function resaErrMsg(e) {
+  const m = (e && (e.message || e.code)) || String(e);
+  if (/reservations|club_setup|PGRST20[25]|42P01|42883|does not exist|schema cache/i.test(m + ' ' + (e && e.code))) return 'La base des réservations n\'est pas encore installée : exécutez le fichier 3-acces-clubs.sql dans Supabase.';
+  if (/row-level security|permission denied|42501/i.test(m + ' ' + (e && e.code))) return 'Impossible : ce compte n\'a pas le droit de faire cela.';
+  if (/fetch|network/i.test(m)) return 'Impossible : pas de connexion internet.';
+  return 'Impossible : ' + m;
 }
 async function resaDo(fn, okMsg) {
   try { const {error} = await fn(); if (error) throw error; if (okMsg) toast(okMsg); }
-  catch (e) { console.warn(e); toast('Impossible : ' + (/fetch|network/i.test(e.message || '') ? 'pas de connexion internet.' : (e.message || e))); }
+  catch (e) { console.warn(e); toast(resaErrMsg(e)); }
   await clubsLoad(false);
 }
 function resaClash(r, list) {
