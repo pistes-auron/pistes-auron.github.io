@@ -2332,7 +2332,7 @@ const ptSub = week => { const e = addDays(week, 6); return `SEMAINE DU ${frs(wee
    Clubs : réservation des stades
    ============================================================ */
 const CLUB_COLORS = ['#1f5f99', '#c2410c', '#15803d', '#7c3aed', '#b91c1c', '#0e7490', '#a16207', '#be185d'];
-const CLUB_LOGINS = {"Club des Sports d'Auron": 'csa', 'Gazélec': 'gazelec', 'Inter Club Nice': 'icn'};
+const CLUB_LOGINS = {"Club des Sports d'Auron": 'csa', 'Gazélec': 'gazelec', 'Inter Club Nice': 'icn', 'ESF': 'esf'};
 // Stades et clubs : dans les données de l'équipe ; pour un compte club, lus via club_setup()
 function CL() {
   if (cloud.role === 'club') return cloud.setup || {stades: [], clubs: []};
@@ -2341,6 +2341,9 @@ function CL() {
     clubs: Object.keys(CLUB_LOGINS).map((n, i) => ({id: uid(), name: n, color: CLUB_COLORS[i], login: CLUB_LOGINS[n]})),
   };
   db.clubs.clubs.forEach(c => { if (c.login === undefined) c.login = CLUB_LOGINS[c.name] || ''; });
+  if (!db.clubs.added) db.clubs.added = {};
+  if (!db.clubs.added.esf) { db.clubs.added.esf = 1; // ajout de l'ESF (21/12), une seule fois
+    if (!db.clubs.clubs.some(c => /^esf$/i.test(c.name) || c.login === 'esf')) db.clubs.clubs.push({id: uid(), name: 'ESF', color: CLUB_COLORS[db.clubs.clubs.length % CLUB_COLORS.length], login: 'esf'}); }
   return db.clubs;
 }
 // Blocage d'un stade par l'équipe : une ligne « réservation » avec ce club spécial
