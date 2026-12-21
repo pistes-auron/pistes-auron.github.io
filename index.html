@@ -172,6 +172,19 @@
   .pt-repos{font-weight:700;letter-spacing:.06em;color:#374151;padding:10px 0 6px}
   .pt-tot{font-weight:700;background:#fffbeb}
   .pt-pv{display:none}
+  .cl-table{width:100%;border-collapse:collapse;table-layout:fixed}
+  .cl-table th,.cl-table td{border:1px solid var(--line);padding:6px;vertical-align:top}
+  .cl-table th{text-align:center}
+  .cl-table th:first-child{width:90px}
+  .cl-day{font-weight:700;font-size:14px}.cl-day span{font-weight:400;color:var(--muted);font-size:12px}
+  .cl-table tr.today td{background:#f5f9ff}
+  .cl-r{border-left:5px solid;background:#f8fafc;border-radius:4px;padding:4px 6px;margin-bottom:4px;font-size:13px;line-height:1.3}
+  .cl-r.clash{background:#fdecea}
+  .cl-free{color:#cbd5e1}
+  .cl-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:13px}
+  .cl-legend i,.cl-dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  @media print{.cl-r,.cl-legend i,.cl-table tr.today td{-webkit-print-color-adjust:exact;print-color-adjust:exact}.cl-table tr.today td{background:none}}
+  @media (max-width:700px){.cl-table th:first-child{width:56px}.cl-table th,.cl-table td{padding:3px;font-size:12px}.cl-r{font-size:11px;padding:3px 4px}}
   .pt-phone{display:none}
   .pt-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
   .pt-days button{font:inherit;font-size:11px;text-transform:uppercase;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 0;color:var(--muted);display:flex;flex-direction:column;align-items:center;cursor:pointer}
@@ -1035,6 +1048,7 @@ const PAGES = [
   {id:'exercices', label:'EXERCICES'},
   {id:'planning', label:'ROTATION SECTEUR', archiveOnly: true}, // saison en cours : dans PERSONNEL › Rotation secteur
   {id:'pointage', label:'PERSONNEL'},
+  {id:'clubs', label:'CLUBS'},
 ];
 function render() {
   const C = ctx();
@@ -1061,7 +1075,7 @@ function render() {
     h += [pagePlanning, pagePida, pageExercices].map(f => `<div class="pbreak">${f(C)}</div>`).join('');
     document.getElementById('app').innerHTML = h; afterRender(C); return;
   }
-  h += ({planning: pagePlanning, pida: pagePidaTabs, plan: pagePidaTabs, exercices: pageExercices, pointage: pagePointage, reglages: pageReglages, saisons: pageReglages}[ui.page] || pagePlanning)(C);
+  h += ({planning: pagePlanning, pida: pagePidaTabs, plan: pagePidaTabs, exercices: pageExercices, pointage: pagePointage, clubs: pageClubs, reglages: pageReglages, saisons: pageReglages}[ui.page] || pagePlanning)(C);
   document.getElementById('app').innerHTML = h;
   afterRender(C);
 }
@@ -1838,7 +1852,7 @@ app.addEventListener('click', e => {
     card.querySelectorAll('.print-filters').forEach(x => x.remove());
     if (f.length) { const p = document.createElement('p'); p.className = 'print-filters'; p.textContent = 'Filtres : ' + f.join(' · '); card.querySelector('.row').after(p); }
     document.body.classList.add('printing'); card.classList.add('print-target');
-    if (card.id === 'pr-plan' || card.id === 'pr-repos') fitOnePage(card);
+    if (['pr-plan', 'pr-repos', 'pr-clubs'].includes(card.id)) fitOnePage(card);
     window.print();
     return;
   }
@@ -2254,6 +2268,125 @@ const ptPidaOn = (c, date, p) => !c.r && (c.pida !== undefined ? c.pida : ptAuto
 const ptTitle = week => `POINTAGE Semaine ${isoWeek(week)}`;
 const ptSub = week => { const e = addDays(week, 6); return `SEMAINE DU ${frs(week)} AU ${frs(e)}/${e.slice(2, 4)}`; };
 
+/* ============================================================
+   Clubs : réservation des stades
+   ============================================================ */
+const CLUB_COLORS = ['#1f5f99', '#c2410c', '#15803d', '#7c3aed', '#b91c1c', '#0e7490', '#a16207', '#be185d'];
+function CL() {
+  if (!db.clubs) db.clubs = {
+    stades: ['Colombier', 'Les Prés', 'Bas Bouchiet'].map(n => ({id: uid(), name: n})),
+    clubs: ["Club des Sports d'Auron", 'Gazélec', 'Inter Club Nice'].map((n, i) => ({id: uid(), name: n, color: CLUB_COLORS[i]})),
+    resas: []
+  };
+  return db.clubs;
+}
+const clubOf = id => CL().clubs.find(c => c.id === id) || {name: '?', color: '#64748b'};
+const stadeOf = id => CL().stades.find(c => c.id === id) || {name: '?'};
+function resaClash(r, list) {
+  const a = tmin(r.start), b = tmin(r.end);
+  return list.filter(x => x.id !== r.id && x.date === r.date && x.stadeId === r.stadeId && tmin(x.start) < b && a < tmin(x.end));
+}
+function pageClubs(C) {
+  const K = CL();
+  ui.clWeek = ui.clWeek || mondayOf(todayISO());
+  const wk = ui.clWeek, days = [0,1,2,3,4,5,6].map(i => addDays(wk, i));
+  const inWeek = K.resas.filter(r => r.date >= wk && r.date <= days[6]).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const cell = (d, st) => inWeek.filter(r => r.date === d && r.stadeId === st.id).map(r => {
+    const c = clubOf(r.clubId), clash = resaClash(r, K.resas).length;
+    return `<div class="cl-r${clash ? ' clash' : ''}" style="border-left-color:${c.color}"><b>${esc(r.start)}–${esc(r.end)}</b> ${esc(c.name)}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`;
+  }).join('') || '<span class="cl-free">—</span>';
+  let h = `<div class="card" id="pr-clubs">
+    <div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div class="row" style="align-items:center">
+        <button class="btn sec" data-clweek="-7" title="Semaine précédente">◀</button>
+        <label class="f">Semaine du<input type="date" id="clDate" value="${wk}"></label>
+        <button class="btn sec" data-clweek="7" title="Semaine suivante">▶</button>
+        <button class="btn sec" data-clweek="0">Cette semaine</button>
+      </div>
+      <button class="btn" data-print="pr-clubs">🖨️ Imprimer</button>
+    </div>
+    <h2>Planning des stades — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(days[6])})</span></h2>
+    <div class="tablewrap"><table class="cl-table"><thead><tr><th>Jour</th>${K.stades.map(st => `<th>${esc(st.name)}</th>`).join('')}</tr></thead><tbody>
+    ${days.map((d, i) => `<tr class="${d === todayISO() ? 'today' : ''}"><td class="cl-day">${PT_JOURS[i].charAt(0) + PT_JOURS[i].slice(1).toLowerCase()}<br><span>${frs(d)}</span></td>${K.stades.map(st => `<td>${cell(d, st)}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>
+    <div class="cl-legend">${K.clubs.map(c => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}</div>
+  </div>`;
+  // Ajout
+  const f = ui.clForm || (ui.clForm = {date: wk < todayISO() && todayISO() <= days[6] ? todayISO() : wk, start: '09:00', end: '12:00'});
+  h += `<div class="card noprint"><h2>Ajouter une réservation</h2>
+    <div class="row" style="align-items:flex-end">
+      <label class="f">Club<select id="clClub">${selectList(K.clubs, f.clubId || '', '— choisir —')}</select></label>
+      <label class="f">Stade<select id="clStade">${selectList(K.stades, f.stadeId || '', '— choisir —')}</select></label>
+      <label class="f">Jour<input type="date" id="clDay" value="${esc(f.date)}"></label>
+      <label class="f">De<input type="time" step="300" id="clStart" value="${esc(f.start)}"></label>
+      <label class="f">À<input type="time" step="300" id="clEnd" value="${esc(f.end)}"></label>
+    </div>
+    <div class="row" style="align-items:flex-end;margin-top:6px">
+      <label class="f">Remarque (facultatif)<input id="clNote" placeholder="ex. slalom U14" style="width:220px"></label>
+      <label class="f">Répéter chaque semaine jusqu'au (facultatif)<input type="date" id="clUntil"></label>
+      <button class="btn" data-act="clAdd">Ajouter</button>
+    </div></div>`;
+  // Liste de la semaine
+  h += `<div class="card noprint"><h2>Réservations de la semaine</h2>
+    ${inWeek.length ? `<div class="tablewrap"><table><thead><tr><th>Jour</th><th>Stade</th><th>Horaire</th><th>Club</th><th>Remarque</th><th></th></tr></thead><tbody>
+      ${inWeek.map(r => { const clash = resaClash(r, K.resas); return `<tr><td>${frLong(r.date)}</td><td>${esc(stadeOf(r.stadeId).name)}</td><td>${esc(r.start)}–${esc(r.end)}${clash.length ? ' <span class="tag" style="background:#fdecea;color:#b42318">chevauche</span>' : ''}</td>
+        <td><span class="cl-dot" style="background:${clubOf(r.clubId).color}"></span>${esc(clubOf(r.clubId).name)}</td><td>${esc(r.note || '')}</td>
+        <td class="num" style="white-space:nowrap">${r.series ? `<button class="x" data-cldelser="${r.series}" title="Supprimer toute la série (cette semaine et les suivantes)">✕✕</button>` : ''}<button class="x" data-cldel="${r.id}" title="Supprimer">✕</button></td></tr>`; }).join('')}
+      </tbody></table></div>` : '<div class="empty">Aucune réservation cette semaine.</div>'}</div>`;
+  // Stades et clubs
+  h += `<div class="card noprint"><details><summary>Stades et clubs</summary><div class="grid2" style="margin-top:10px">
+    <div><h3>Stades</h3><table><tbody>${K.stades.map(x => `<tr><td><input value="${esc(x.name)}" data-clname="stades:${x.id}" style="width:100%"></td><td class="num"><button class="x" data-clrm="stades:${x.id}" title="Supprimer">✕</button></td></tr>`).join('')}</tbody></table>
+      <div class="row" style="margin-top:8px"><input id="clNewStade" placeholder="Nouveau stade"><button class="btn sec" data-act="clAddStade">Ajouter</button></div></div>
+    <div><h3>Clubs</h3><table><tbody>${K.clubs.map(x => `<tr><td><input type="color" value="${esc(x.color)}" data-clcolor="${x.id}" style="width:40px;padding:0"></td><td><input value="${esc(x.name)}" data-clname="clubs:${x.id}" style="width:100%"></td><td class="num"><button class="x" data-clrm="clubs:${x.id}" title="Supprimer">✕</button></td></tr>`).join('')}</tbody></table>
+      <div class="row" style="margin-top:8px"><input id="clNewClub" placeholder="Nouveau club"><button class="btn sec" data-act="clAddClub">Ajouter</button></div></div>
+  </div></details></div>`;
+  return h;
+}
+app.addEventListener('change', e => {
+  const t = e.target, d = t.dataset;
+  if (t.id === 'clDate') { if (isDate(t.value)) { ui.clWeek = mondayOf(t.value); ui.clForm = null; render(); } return; }
+  if (['clClub', 'clStade', 'clDay', 'clStart', 'clEnd'].includes(t.id) && ui.clForm) { ui.clForm[{clClub: 'clubId', clStade: 'stadeId', clDay: 'date', clStart: 'start', clEnd: 'end'}[t.id]] = t.value; return; }
+  if (d.clname) { const [k, id] = d.clname.split(':'), x = CL()[k].find(y => y.id === id); if (x && t.value.trim()) { x.name = t.value.trim(); save(); render(); } return; }
+  if (d.clcolor) { const x = CL().clubs.find(y => y.id === d.clcolor); if (x) { x.color = t.value; save(); render(); } return; }
+});
+app.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (d.clweek !== undefined) { ui.clWeek = +d.clweek ? addDays(ui.clWeek, +d.clweek) : mondayOf(todayISO()); ui.clForm = null; render(); return; }
+  if (!(d.act || '').startsWith('cl') && !d.cldel && !d.cldelser && !d.clrm) return;
+  const K = CL(), v = id => (document.getElementById(id) || {}).value || '';
+  if (d.act === 'clAdd') {
+    const r = {clubId: v('clClub'), stadeId: v('clStade'), date: v('clDay'), start: v('clStart'), end: v('clEnd'), note: v('clNote').trim()};
+    if (!r.clubId || !r.stadeId) { toast('Choisissez le club et le stade.'); return; }
+    if (!isDate(r.date) || tmin(r.start) === null || tmin(r.end) === null) { toast('Indiquez le jour et les horaires.'); return; }
+    if (tmin(r.end) <= tmin(r.start)) { toast("L'heure de fin doit être après l'heure de début."); return; }
+    const until = v('clUntil'), dates = [r.date];
+    if (isDate(until) && until > r.date) { let x = addDays(r.date, 7); while (x <= until && dates.length < 30) { dates.push(x); x = addDays(x, 7); } }
+    const series = dates.length > 1 ? uid() : '';
+    const list = dates.map(date => ({...r, id: uid(), date, ...(series ? {series} : {})}));
+    const clashes = list.flatMap(x => resaClash(x, K.resas));
+    const go = () => { K.resas.push(...list); ui.clForm = {...ui.clForm, clubId: r.clubId, stadeId: r.stadeId}; save(); render(); toast(list.length > 1 ? `${list.length} réservations ajoutées.` : 'Réservation ajoutée.'); };
+    if (clashes.length) askConfirm('Créneau déjà occupé', `${esc(stadeOf(r.stadeId).name)} est déjà réservé sur ce créneau :<br>` + clashes.slice(0, 5).map(x => `• ${frLong(x.date)} ${esc(x.start)}–${esc(x.end)} : ${esc(clubOf(x.clubId).name)}`).join('<br>') + '<br><br>Ajouter quand même ?', go, 'Oui, ajouter quand même', false);
+    else go();
+    return;
+  }
+  if (d.cldel) { askConfirm('Supprimer cette réservation ?', '', () => { K.resas = K.resas.filter(x => x.id !== d.cldel); save(); render(); }, 'Oui, supprimer'); return; }
+  if (d.cldelser) {
+    const from = ui.clWeek, n = K.resas.filter(x => x.series === d.cldelser && x.date >= from).length;
+    askConfirm('Supprimer la série ?', `${n} réservation(s) de cette série, à partir de cette semaine, seront supprimées.`, () => { K.resas = K.resas.filter(x => !(x.series === d.cldelser && x.date >= from)); save(); render(); }, 'Oui, supprimer'); return;
+  }
+  if (d.act === 'clAddStade' || d.act === 'clAddClub') {
+    const isSt = d.act === 'clAddStade', n = v(isSt ? 'clNewStade' : 'clNewClub').trim(); if (!n) return;
+    if (isSt) K.stades.push({id: uid(), name: n}); else K.clubs.push({id: uid(), name: n, color: CLUB_COLORS[K.clubs.length % CLUB_COLORS.length]});
+    save(); render(); return;
+  }
+  if (d.clrm) {
+    const [k, id] = d.clrm.split(':'), used = K.resas.filter(r => (k === 'stades' ? r.stadeId : r.clubId) === id).length;
+    askConfirm('Supprimer ?', used ? `${used} réservation(s) liée(s) seront aussi supprimées.` : 'Aucune réservation liée.', () => {
+      K[k] = K[k].filter(x => x.id !== id); K.resas = K.resas.filter(r => (k === 'stades' ? r.stadeId : r.clubId) !== id); save(); render();
+    }, 'Oui, supprimer'); return;
+  }
+});
 function pagePointage(C) {
   const P = PT();
   const tab = ui.ptTab || 'semaine';
@@ -2597,7 +2730,7 @@ ${X(0, 0, 1, 164, 'center')}${X(0, 0, 1, 2, 'center')}${X(3, 4, 1, 0, 'center')}
   toast('Fichier Excel créé (dossier Téléchargements).');
 }
 window.addEventListener('afterprint', () => {
-  ['pr-plan', 'pr-repos'].forEach(id => { const pl = document.getElementById(id); if (pl) pl.style.zoom = ''; });
+  ['pr-plan', 'pr-repos', 'pr-clubs'].forEach(id => { const pl = document.getElementById(id); if (pl) pl.style.zoom = ''; });
   if (ui.printAll) { ui.printAll = false; render(); }
   document.body.classList.remove('printing');
   document.querySelectorAll('.print-target').forEach(x => x.classList.remove('print-target'));
