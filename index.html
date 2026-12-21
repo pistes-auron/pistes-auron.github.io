@@ -1324,8 +1324,9 @@ const LIVE_RES = [['novis', 'Pas de visu'], ['neg', 'Négatif'], ['leger', 'Lég
 function tirNumbers(t) {
   const out = [];
   String((t && t.numbers) || '').split(/[,;]+/).map(x => x.trim()).filter(Boolean).forEach(tok => {
-    const m = tok.match(/^(\d+)\s*(?:-|à)\s*(\d+)$/);
-    if (m && +m[2] >= +m[1] && +m[2] - +m[1] < 100) { for (let i = +m[1]; i <= +m[2]; i++) out.push(String(i)); }
+    // « 1-4 », « C1-C4 » (catex), « A1-A3 » (avalancheur)
+    const m = tok.match(/^([A-Za-z]*)\s*(\d+)\s*(?:-|à)\s*([A-Za-z]*)\s*(\d+)$/);
+    if (m && (!m[3] || m[3].toUpperCase() === m[1].toUpperCase()) && +m[4] >= +m[2] && +m[4] - +m[2] < 100) { for (let i = +m[2]; i <= +m[4]; i++) out.push(m[1].toUpperCase() + i); }
     else out.push(tok);
   });
   return [...new Set(out)];
@@ -1694,12 +1695,12 @@ function pageReglages() {
       <button class="btn sec" data-act="addAgent">Ajouter l'agent</button>
     </div></div>`;
 
-  h += `<div class="card"><h2>Tirs</h2><p class="hint">Chaque tir est rattaché à un secteur. <b>N° de tirs</b> : séparez par des virgules (ex. <i>1, 2, 3</i>, <i>1-6</i> ou <i>D1, D2</i>) ; ils servent à l'onglet « PIDA en cours ».</p>
+  h += `<div class="card"><h2>Tirs</h2><p class="hint">Chaque tir est rattaché à un secteur. <b>N° de tirs</b> : séparez par des virgules (ex. <i>1, 2, 3</i> ou <i>1-6</i>) ; <b>C</b> devant pour un catex (<i>C1-C4</i>), <b>A</b> pour l'avalancheur (<i>A1-A3</i>) ; ils servent à l'onglet « PIDA en cours ».</p>
     <div class="grid2">${[...S.sectors, GAZEX].map(s => `<div><h3><span class="dot" style="background:${sectorColor(S, s.id)}"></span>${esc(s.name)}</h3><div class="tablewrap"><table><tbody>
       ${S.tirs.filter(t => t.sectorId === s.id).map(t => `<tr><td><input value="${esc(t.name)}" data-edit="tirs:${t.id}:name" style="width:100%;min-width:140px"></td>
         <td><select data-edit="tirs:${t.id}:sectorId" style="max-width:120px">${selectList([...S.sectors, GAZEX], t.sectorId)}</select></td>
         <td><select data-edit="tirs:${t.id}:requiredQual" style="max-width:140px" title="Qualification exigée pour l'artificier">${opt('', 'Tout artificier', t.requiredQual || '')}${S.quals.filter(q => q.id !== 'artif').map(q => opt(q.id, 'Seulement ' + q.name, t.requiredQual || '')).join('')}</select></td>
-        <td><input value="${esc(t.numbers || '')}" data-edit="tirs:${t.id}:numbers" placeholder="ex. 1-4" title="Numéros de tirs, séparés par des virgules (ex. 1, 2, 3 ou 1-6)" style="width:80px"></td>
+        <td><input value="${esc(t.numbers || '')}" data-edit="tirs:${t.id}:numbers" placeholder="ex. C1-C4" title="Numéros de tirs, séparés par des virgules (ex. 1, 2, 3 ou 1-6). C devant = catex (C1-C4), A devant = avalancheur (A1-A3)" style="width:80px"></td>
         <td class="num"><button class="x" data-del="tirs:${t.id}" title="Supprimer">✕</button></td></tr>`).join('') || '<tr><td class="empty">Aucun tir</td></tr>'}
       </tbody></table></div></div>`).join('')}</div>
     <div class="row" style="margin-top:12px">
