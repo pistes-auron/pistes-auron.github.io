@@ -211,7 +211,11 @@
   .cl-mi-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
   .cl-why{font-size:13px;color:#b42318}.cl-why.ok{color:#1b4f7a}
   .bl-wd{display:flex;flex-wrap:wrap;gap:4px 12px}.bl-wd label{display:flex;align-items:center;gap:4px}
-  .cl-mi-act{margin-top:4px}.cl-mi-act .btn{padding:6px 12px;font-size:14px}
+  .cl-mi-act{margin-top:4px}
+  .cl-pd-cl{font-size:13px;color:#7c5a00}
+  .cl-pd-act{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.cl-pd-act .btn{padding:10px;font-size:15px}
+  .cl-ser{font-size:13px;color:var(--accent)!important;opacity:1;text-decoration:underline;align-self:center;font-weight:600}
+  .cl-mi.cl-new{background:#eff6ff}.cl-mi-act .btn{padding:6px 12px;font-size:14px}
   @media (max-width:700px){
     .cl-phone{display:block}.cl-desk{display:none}
     .cl-form{grid-template-columns:1fr 1fr}.cl-form .cl-w{grid-column:1/-1}
@@ -2520,13 +2524,18 @@ function pageClubs(C) {
   // Demandes à valider (équipe)
   if (!isClub) {
     const pend = R.filter(r => r.status === 'pending').sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+    const fresh = ui.clFresh || new Set();
     if (pend.length) h += `<div class="card noprint" style="border-color:#f1d58a"><h2>Demandes à valider <span class="nbadge">${pend.length}</span></h2>
-      <div class="tablewrap"><table><thead><tr><th>Jour</th><th>Stade</th><th>Horaire</th><th>Club</th><th>Remarque</th><th>Déjà sur ce créneau</th><th></th></tr></thead><tbody>
-      ${pend.map(r => { const cl = resaClash(r, R); return `<tr${(ui.clFresh || new Set()).has(r.id) ? ' class="cl-new"' : ''}><td>${frLong(r.date)}${(ui.clFresh || new Set()).has(r.id) ? ' <span class="tag cl-newt">nouveau</span>' : ''}</td><td>${esc(stadeOf(r.stadeId).name)}</td><td>${esc(r.start)}–${esc(r.end)}</td>
-        <td><span class="cl-dot" style="background:${clubOf(r.clubId).color}"></span>${esc(clubOf(r.clubId).name)}</td><td>${esc(r.note)}</td>
-        <td style="font-size:13px">${cl.length ? cl.map(x => `${clHours(x)} ${isBlock(x) ? '⛔ bloqué' : esc(clubOf(x.clubId).name)}${x.status === 'pending' ? ' (en attente)' : ''}`).join('<br>') : '<span style="color:var(--ok)">libre</span>'}</td>
-        <td style="white-space:nowrap"><button class="btn" data-clok="${r.id}">Valider</button> <button class="btn sec" data-clko="${r.id}">Refuser</button>${r.series ? `<br><button class="x" style="font-size:12px;color:var(--accent)" data-clokser="${r.series}">valider toute la série</button>` : ''}</td></tr>`; }).join('')}
-      </tbody></table></div></div>`;
+      <div class="cl-my">${pend.map(r => { const cl = resaClash(r, R), c = clubOf(r.clubId), nser = r.series ? pend.filter(x => x.series === r.series).length : 0;
+        return `<div class="cl-mi cl-pd${fresh.has(r.id) ? ' cl-new' : ''}" style="border-left-color:${c.color}">
+        <div class="cl-mi-top"><b><span class="cl-dot" style="background:${c.color}"></span>${esc(c.name)}</b>${fresh.has(r.id) ? '<span class="tag cl-newt">nouveau</span>' : ''}</div>
+        <div><b>${frLong(r.date)}</b></div>
+        <div>${esc(stadeOf(r.stadeId).name)} · <b>${esc(r.start)}–${esc(r.end)}</b></div>
+        ${r.note ? `<div><i>${esc(r.note)}</i></div>` : ''}
+        <div class="cl-pd-cl">${cl.length ? '⚠️ Déjà sur ce créneau : ' + cl.map(x => `${clHours(x)} ${isBlock(x) ? '⛔ bloqué' : esc(clubOf(x.clubId).name)}${x.status === 'pending' ? ' (en attente)' : ''}`).join(', ') : '<span style="color:var(--ok)">✓ Stade libre sur ce créneau</span>'}</div>
+        <div class="cl-pd-act"><button class="btn" data-clok="${r.id}">Valider</button><button class="btn sec" data-clko="${r.id}">Refuser</button></div>
+        ${nser > 1 ? `<button class="x cl-ser" data-clokser="${r.series}">Valider toute la série (${nser} demandes)</button>` : ''}
+      </div>`; }).join('')}</div></div>`;
   }
   const ti = days.indexOf(todayISO()), di = ui.clDayI !== undefined ? ui.clDayI : (ti >= 0 ? ti : 0), dd = days[di];
   const phonePlan = `<div class="cl-phone noprint">
