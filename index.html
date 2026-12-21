@@ -571,6 +571,7 @@ async function cloudAfterLogin(user) {
   if (cloud.role === 'club') { // compte d'un club : uniquement les réservations
     ui.page = 'clubs'; cloudStatus('ok');
     await clubsLoad(true);
+    if (pushState() === 'on' && CL().pushClubs) pushEnable(true);
     render(); return;
   }
   try {
@@ -593,6 +594,8 @@ async function cloudAfterLogin(user) {
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
     scheduleCloud();
     await clubsLoad(false);
+    if (pushState() === 'on') pushEnable(true);
+    if (/[?&]page=clubs/.test(location.search)) ui.page = 'clubs';
   } catch (e) {
     console.warn(e); cloud.ready = !!(cloudMeta(false) || {}).version; if (cloud.ready) { const m = cloudMeta(false); cloud.version = m.version; cloud.base = m.base; }
     cloudStatus('offline'); setTimeout(() => toast('Pas de connexion : données de cet appareil affichées.'), 600);
@@ -2380,6 +2383,37 @@ async function clubsLoad(first, quiet) {
     if (!first) cloudRender();
   } catch (e) { console.warn(e); cloud.clubsErr = e.message || String(e); if (!quiet && !first) toast(resaErrMsg(e)); }
 }
+// Notifications « push » (téléphone / ordinateur, même site fermé) via la fonction Supabase « notifier »
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.go === 'clubs' && cloud.user) { ui.page = 'clubs'; clubsLoad(false); render(); } });
+const PUSH_FN = CLOUD.url + '/functions/v1/notifier';
+const pushFlag = () => KEY + '-push-' + cloud.user;
+function pushState() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!('serviceWorker' in navigator) || !window.PushManager || !window.Notification) return ios && !standalone ? 'ios' : 'no';
+  if (Notification.permission === 'denied') return 'denied';
+  return Notification.permission === 'granted' && localStorage.getItem(pushFlag()) ? 'on' : 'off';
+}
+const b64u = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushEnable(silent) {
+  try {
+    if (!silent && (await Notification.requestPermission()) !== 'granted') { toast('Notifications refusées par le navigateur.'); render(); return; }
+    const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const r = await fetch(PUSH_FN, {method: 'POST', headers: {'Content-Type': 'application/json', apikey: CLOUD.key}, body: JSON.stringify({action: 'key'})});
+      if (!r.ok) throw new Error('notifier ' + r.status);
+      sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u((await r.json()).publicKey)});
+    }
+    const {error} = await cloud.sb.rpc('save_push', {sub: sub.toJSON()}); if (error) throw error;
+    localStorage.setItem(pushFlag(), '1'); if (!silent) toast('Notifications activées sur cet appareil.');
+  } catch (e) { console.warn(e); if (!silent) toast(/notifier|save_push|fetch|PGRST/i.test(String(e.message || e)) ? 'Notifications pas encore installées côté Supabase (fonction « notifier »).' : 'Impossible d\'activer : ' + (e.message || e)); }
+  render();
+}
+async function pushDisable() {
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { await cloud.sb.rpc('drop_push', {endpoint: sub.endpoint}); await sub.unsubscribe(); } } catch (e) { console.warn(e); }
+  localStorage.removeItem(pushFlag()); toast('Notifications désactivées sur cet appareil.'); render();
+}
 // Alertes : nouvelles demandes (équipe) ou réponses reçues (club), depuis le dernier passage sur cet appareil
 function clNotify() {
   const key = KEY + '-vu-' + cloud.user, isClub = cloud.role === 'club';
@@ -2457,7 +2491,10 @@ function pageClubs(C) {
   let planning = '';
   if ((ui.clNews || []).length) h += `<div class="card noprint cl-news"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">🔔 Nouveau</h2><button class="btn sec" data-act="clNewsOk">J'ai vu</button></div>
     <ul>${ui.clNews.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
-  if (window.Notification && Notification.permission === 'default' && !ui.clBellHide) h += `<div class="card noprint cl-bell"><span>🔔 Recevoir une alerte sur cet appareil quand ${isClub ? 'une demande reçoit une réponse' : 'un club fait une demande'} (site ouvert, même en arrière-plan).</span>
+  const ps = pushState();
+  if ((!isClub || K.pushClubs) && !ui.clBellHide && ps !== 'on' && ps !== 'denied') h += ps === 'ios'
+    ? `<div class="card noprint cl-bell"><span>🔔 Pour recevoir les notifications sur iPhone : touchez <b>Partager</b> puis <b>« Sur l'écran d'accueil »</b>, ouvrez le site depuis la nouvelle icône, puis activez-les ici.</span><button class="btn sec" data-act="clBellNo">OK</button></div>`
+    : ps === 'no' ? '' : `<div class="card noprint cl-bell"><span>🔔 Recevoir une notification sur cet appareil quand ${isClub ? 'une demande reçoit une réponse' : 'un club fait une demande'}, même site fermé.</span>
     <span class="row"><button class="btn" data-act="clBell">Activer</button><button class="btn sec" data-act="clBellNo">Plus tard</button></span></div>`;
   // Demandes à valider (équipe)
   if (!isClub) {
@@ -2554,11 +2591,16 @@ function pageClubs(C) {
       <table><thead><tr><th></th><th>Club</th><th>Identifiant</th><th></th></tr></thead><tbody>${K.clubs.map(x => `<tr><td><input type="color" value="${esc(x.color)}" data-clcolor="${x.id}" style="width:40px;padding:0"></td><td><input value="${esc(x.name)}" data-clname="clubs:${x.id}" style="width:100%"></td>
       <td><input value="${esc(x.login || '')}" data-cllogin="${x.id}" style="width:100px" placeholder="ex. csa"></td><td class="num"><button class="x" data-clrm="clubs:${x.id}" title="Supprimer">✕</button></td></tr>`).join('')}</tbody></table>
       <div class="row" style="margin-top:8px"><input id="clNewClub" placeholder="Nouveau club"><button class="btn sec" data-act="clAddClub">Ajouter</button></div></div>
-  </div></details></div>`;
+  </div>
+  <h3 style="margin-top:14px">🔔 Notifications</h3>
+  <p style="margin:4px 0">Cet appareil : ${{on: '<b style="color:var(--ok)">activées</b> <button class="btn sec" data-act="clBellOff">Désactiver</button>', denied: '<b style="color:var(--danger)">bloquées par le navigateur</b> (à autoriser dans les réglages du navigateur pour ce site)', ios: 'sur iPhone, ajoutez d\'abord le site à l\'écran d\'accueil', no: 'non disponibles sur ce navigateur'}[ps] || '<button class="btn" data-act="clBell">Activer sur cet appareil</button>'}</p>
+  <label style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="clPushClubs" ${K.pushClubs ? 'checked' : ''}> Proposer aussi les notifications aux clubs (réponse à leurs demandes)</label>
+  </details></div>`;
   return h;
 }
 app.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
+  if (t.id === 'clPushClubs') { CL().pushClubs = t.checked; save(); toast(t.checked ? 'Les clubs pourront activer les notifications.' : 'Notifications des clubs désactivées.'); return; }
   if (t.id === 'blSeason') { ui.clBlk = {...ui.clBlk, season: t.checked}; document.querySelectorAll('.bl-s').forEach(x => x.style.display = t.checked ? '' : 'none'); document.querySelectorAll('.bl-r').forEach(x => x.style.display = t.checked ? 'none' : ''); return; }
   if (t.id === 'blAll') { ui.clBlk = {...ui.clBlk, all: t.checked}; document.querySelectorAll('.bl-h').forEach(x => x.style.display = t.checked ? 'none' : ''); return; }
   if (t.id === 'clDate') { if (isDate(t.value)) { ui.clWeek = mondayOf(t.value); ui.clForm = null; render(); } return; }
@@ -2575,7 +2617,8 @@ app.addEventListener('click', e => {
   if (d.clday !== undefined) { ui.clDayI = +d.clday; render(); return; }
   if (d.act === 'clNewsOk') { ui.clNews = []; ui.clFresh = new Set(); render(); return; }
   if (d.act === 'clBellNo') { ui.clBellHide = true; render(); return; }
-  if (d.act === 'clBell') { Notification.requestPermission().then(p => { toast(p === 'granted' ? 'Alertes activées sur cet appareil.' : 'Alertes refusées par le navigateur.'); render(); }); return; }
+  if (d.act === 'clBell') { pushEnable(); return; }
+  if (d.act === 'clBellOff') { pushDisable(); return; }
   if (!(d.act || '').startsWith('cl') && !d.cldel && !d.cldelser && !d.clrm && !d.clok && !d.clko && !d.clokser) return;
   const K = CL(), isClub = cloud.role === 'club', v = id => (document.getElementById(id) || {}).value || '', T = () => cloud.sb.from('reservations');
   const now = () => new Date().toISOString();
