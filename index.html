@@ -193,6 +193,7 @@
   .cl-pst-n{font-weight:700;margin-bottom:6px}
   .cl-pst .cl-r{font-size:14px;padding:6px 8px}
   .cl-libre{color:var(--ok);font-size:14px}
+  .cl-unb{font-size:11px;color:var(--accent);text-decoration:underline;padding:0 2px}
   .cl-r.blk{background:repeating-linear-gradient(135deg,#e2e8f0,#e2e8f0 6px,#f1f5f9 6px,#f1f5f9 12px);color:#334155}
   .blk-i{background:repeating-linear-gradient(135deg,#475569,#475569 3px,#cbd5e1 3px,#cbd5e1 6px)!important}
   .cl-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 12px;align-items:end;max-width:900px}
@@ -205,7 +206,8 @@
   .cl-mi{border:1px solid var(--line);border-left:5px solid #9a6700;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:15px}
   .cl-mi.st-ok{border-left-color:#1b7a43}.cl-mi.st-refused{border-left-color:#b42318;opacity:.85}
   .cl-mi-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
-  .cl-why{font-size:13px;color:#b42318}
+  .cl-why{font-size:13px;color:#b42318}.cl-why.ok{color:#1b4f7a}
+  .bl-wd{display:flex;flex-wrap:wrap;gap:4px 12px}.bl-wd label{display:flex;align-items:center;gap:4px}
   .cl-mi-act{margin-top:4px}.cl-mi-act .btn{padding:6px 12px;font-size:14px}
   @media (max-width:700px){
     .cl-phone{display:block}.cl-desk{display:none}
@@ -2397,6 +2399,15 @@ function clBusyHtml(stadeId, date) {
   return l.length ? `<b>Déjà prévu ce jour-là :</b> ${l.map(r => `<span class="cl-bz" style="border-color:${clubOf(r.clubId).color}">${clHours(r)} ${isBlock(r) ? '⛔ bloqué' + (r.note ? ' (' + esc(r.note) + ')' : '') : esc(clubOf(r.clubId).name)}${r.status === 'pending' ? ' (en attente)' : ''}</span>`).join(' ')}`
     : '<span style="color:var(--ok)">✓ Stade libre toute la journée.</span>';
 }
+// Fenêtre avec une remarque facultative (validation / refus)
+function askRemark(title, html, label, okLabel, okCls, cb) {
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal"><h3>${title}</h3>${html ? `<p>${html}</p>` : ''}<label class="f" style="display:flex">${label}<input id="rmTxt" placeholder="ex. vestiaire B, stade fermé, damage"></label>
+    <div class="row" style="margin-top:10px"><button class="btn sec" data-a="no">Annuler</button><button class="btn ${okCls}" data-a="yes">${okLabel}</button></div></div>`;
+  bg.addEventListener('click', ev => { const a = ev.target.dataset.a; if (ev.target === bg || a === 'no') bg.remove();
+    if (a === 'yes') { const txt = bg.querySelector('#rmTxt').value.trim(); bg.remove(); cb(txt); } });
+  document.body.appendChild(bg); setTimeout(() => bg.querySelector('#rmTxt').focus(), 50);
+}
 function pageClubs(C) {
   const K = CL(), isClub = cloud.role === 'club', mine = isClub ? myClub() : null;
   ui.clWeek = ui.clWeek || mondayOf(todayISO());
@@ -2405,7 +2416,7 @@ function pageClubs(C) {
   const shown = R.filter(r => r.date >= wk && r.date <= days[6] && r.status !== 'refused').sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const cell = (d, st) => shown.filter(r => r.date === d && r.stadeId === st.id).map(r => {
     const c = clubOf(r.clubId);
-    return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`;
+    return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${isBlock(r) && cloud.role !== 'club' ? ` <button class="x noprint cl-unb" data-cldel="${r.id}" title="Débloquer ce jour-là seulement">débloquer</button>` : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`;
   }).join('') || '<span class="cl-free">—</span>';
   let h = '';
   if (isClub) h += `<div class="card noprint cl-head" style="border-left:6px solid ${mine ? mine.color : '#64748b'}"><h2>${mine ? esc(mine.name) : 'Compte club'}</h2><p class="hint" style="margin:0">${mine
@@ -2430,7 +2441,7 @@ function pageClubs(C) {
     <h3 style="margin:12px 0 6px">${frLong(dd)}</h3>
     ${K.stades.map(st => { const l = shown.filter(r => r.date === dd && r.stadeId === st.id);
       return `<div class="cl-pst"><div class="cl-pst-n">${esc(st.name)}</div>${l.length ? l.map(r => { const c = clubOf(r.clubId);
-        return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`; }).join('') : '<div class="cl-libre">Libre toute la journée</div>'}</div>`; }).join('')}
+        return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${isBlock(r) && cloud.role !== 'club' ? ` <button class="x noprint cl-unb" data-cldel="${r.id}" title="Débloquer ce jour-là seulement">débloquer</button>` : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`; }).join('') : '<div class="cl-libre">Libre toute la journée</div>'}</div>`; }).join('')}
   </div>`;
   planning += `<div class="card" id="pr-clubs">${isClub ? '<h2 class="cl-phone" style="margin-bottom:4px">Planning des stades</h2>' : ''}${phonePlan}<div class="cl-desk">
     <div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -2473,7 +2484,10 @@ function pageClubs(C) {
         <label class="f bl-h"${b.all ? ' style="display:none"' : ''}>De<input type="time" step="300" id="blStart" value="08:00"></label>
         <label class="f bl-h"${b.all ? ' style="display:none"' : ''}>À<input type="time" step="300" id="blEnd" value="12:00"></label>
         <label class="f cl-full">Motif (visible par les clubs)<input id="blNote" placeholder="ex. damage, compétition"></label>
-        <label class="f cl-full">Répéter chaque semaine jusqu'au (facultatif)<input type="date" id="blUntil"></label>
+        <label class="cl-full" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="blSeason" ${b.season ? 'checked' : ''}> <b>Toute la saison</b>&nbsp;(du jour choisi au ${fr(db.season.end)})</label>
+        <div class="cl-full bl-s"${b.season ? '' : ' style="display:none"'}><div class="hint" style="margin-bottom:4px">Jours de la semaine concernés :</div><div class="bl-wd">${PT_JOURS.map((j, i) => `<label><input type="checkbox" class="blWd" value="${i}" checked> ${j.charAt(0) + j.slice(1, 3).toLowerCase()}</label>`).join('')}</div>
+          <div class="hint" style="margin-top:4px">Pour libérer exceptionnellement une journée : cliquez sur « débloquer » sur le planning de ce jour.</div></div>
+        <label class="f cl-full bl-r"${b.season ? ' style="display:none"' : ''}>Répéter chaque semaine jusqu'au (facultatif)<input type="date" id="blUntil"></label>
         <button class="btn danger cl-send cl-full" data-act="clBlock">Bloquer</button>
       </div></div>`; }
   }
@@ -2484,7 +2498,7 @@ function pageClubs(C) {
     h += `<div class="card noprint"><h2>Mes demandes</h2>${list.length ? `<div class="cl-my">${list.map(r => `<div class="cl-mi st-${r.status}">
       <div class="cl-mi-top"><b>${frLong(r.date)}</b>${stTag(r.status)}</div>
       <div>${esc(stadeOf(r.stadeId).name)} · <b>${esc(r.start)}–${esc(r.end)}</b>${r.note ? ` · <i>${esc(r.note)}</i>` : ''}</div>
-      ${r.status === 'refused' && r.reason ? `<div class="cl-why">Motif : ${esc(r.reason)}</div>` : ''}
+      ${r.reason ? `<div class="cl-why${r.status === 'ok' ? ' ok' : ''}">${r.status === 'refused' ? 'Motif' : 'Remarque du service des pistes'} : ${esc(r.reason)}</div>` : ''}
       ${r.status === 'pending' ? `<div class="cl-mi-act"><button class="btn sec" data-cldel="${r.id}">Annuler</button>${r.series ? ` <button class="btn sec" data-cldelser="${r.series}">Annuler la série</button>` : ''}</div>` : ''}
     </div>`).join('')}</div>` : '<div class="empty">Aucune demande pour le moment.</div>'}</div>` + planning;
     return h;
@@ -2493,7 +2507,7 @@ function pageClubs(C) {
     ${list.length ? `<div class="tablewrap"><table class="cl-list"><thead><tr><th>Jour</th><th>Stade</th><th>Horaire</th>${isClub ? '' : '<th>Club</th>'}<th>État</th><th>Remarque</th><th></th></tr></thead><tbody>
       ${list.map(r => { const canDel = !isClub || r.status === 'pending'; return `<tr><td>${frLong(r.date)}</td><td>${esc(stadeOf(r.stadeId).name)}</td><td>${clHours(r)}</td>
         ${isClub ? '' : `<td>${isBlock(r) ? '⛔ <b>Bloqué</b>' : `<span class="cl-dot" style="background:${clubOf(r.clubId).color}"></span>${esc(clubOf(r.clubId).name)}`}</td>`}
-        <td>${isBlock(r) ? '<span class="tag" style="background:#e2e8f0;color:#334155">bloqué</span>' : stTag(r.status)}${r.status === 'refused' && r.reason ? `<br><span style="font-size:12px">${esc(r.reason)}</span>` : ''}</td><td>${esc(r.note)}</td>
+        <td>${isBlock(r) ? '<span class="tag" style="background:#e2e8f0;color:#334155">bloqué</span>' : stTag(r.status)}${r.reason && !isBlock(r) ? `<br><span style="font-size:12px">${esc(r.reason)}</span>` : ''}</td><td>${esc(r.note)}</td>
         <td class="num" style="white-space:nowrap">${canDel ? `${r.series ? `<button class="x" data-cldelser="${r.series}" title="${isClub ? 'Annuler' : 'Supprimer'} toute la série, à partir de ce jour">✕✕</button>` : ''}<button class="x" data-cldel="${r.id}" title="${isClub ? 'Annuler la demande' : 'Supprimer'}">✕</button>` : ''}</td></tr>`; }).join('')}
       </tbody></table></div>` : `<div class="empty">${isClub ? 'Aucune demande.' : 'Aucune réservation cette semaine.'}</div>`}</div>`;
   // Stades et clubs (équipe)
@@ -2509,7 +2523,8 @@ function pageClubs(C) {
 }
 app.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
-  if (t.id === 'blAll') { ui.clBlk = {all: t.checked}; document.querySelectorAll('.bl-h').forEach(x => x.style.display = t.checked ? 'none' : ''); return; }
+  if (t.id === 'blSeason') { ui.clBlk = {...ui.clBlk, season: t.checked}; document.querySelectorAll('.bl-s').forEach(x => x.style.display = t.checked ? '' : 'none'); document.querySelectorAll('.bl-r').forEach(x => x.style.display = t.checked ? 'none' : ''); return; }
+  if (t.id === 'blAll') { ui.clBlk = {...ui.clBlk, all: t.checked}; document.querySelectorAll('.bl-h').forEach(x => x.style.display = t.checked ? 'none' : ''); return; }
   if (t.id === 'clDate') { if (isDate(t.value)) { ui.clWeek = mondayOf(t.value); ui.clForm = null; render(); } return; }
   if (['clClub', 'clStade', 'clDay', 'clStart', 'clEnd'].includes(t.id) && ui.clForm) { ui.clForm[{clClub: 'clubId', clStade: 'stadeId', clDay: 'date', clStart: 'start', clEnd: 'end'}[t.id]] = t.value;
     const b = document.getElementById('clBusy'); if (b) b.innerHTML = clBusyHtml(ui.clForm.stadeId, ui.clForm.date); return; }
@@ -2530,8 +2545,13 @@ app.addEventListener('click', e => {
     const start = all ? '00:00' : v('blStart'), end = all ? '23:59' : v('blEnd');
     if (!isDate(day) || tmin(start) === null || tmin(end) === null) { toast('Indiquez le jour et les horaires.'); return; }
     if (tmin(end) <= tmin(start)) { toast("L'heure de fin doit être après l'heure de début."); return; }
-    const until = v('blUntil'), dates = [day];
-    if (isDate(until) && until > day) { let x = addDays(day, 7); while (x <= until && dates.length < 30) { dates.push(x); x = addDays(x, 7); } }
+    const until = v('blUntil'), season = (document.getElementById('blSeason') || {}).checked; let dates = [day];
+    if (season) {
+      const wd = [...document.querySelectorAll('.blWd:checked')].map(c => +c.value), end = db.season.end;
+      if (!wd.length) { toast('Cochez au moins un jour de la semaine.'); return; }
+      if (!isDate(end) || end < day) { toast('La saison se termine avant ce jour (voir Réglages).'); return; }
+      dates = []; for (let x = day; x <= end && dates.length < 400; x = addDays(x, 1)) if (wd.includes((new Date(x + 'T12:00').getDay() + 6) % 7)) dates.push(x);
+    } else if (isDate(until) && until > day) { let x = addDays(day, 7); while (x <= until && dates.length < 30) { dates.push(x); x = addDays(x, 7); } }
     const stades = st === '*' ? K.stades.map(x => x.id) : [st], series = dates.length * stades.length > 1 ? uid() : null;
     const rows = []; dates.forEach(date => stades.forEach(sid => rows.push({day: date, stade_id: sid, club_id: BLOCK.id, club_login: null, start_t: start, end_t: end, note, series,
       status: 'ok', decided_by: cloud.user, decided_at: now()})));
@@ -2558,21 +2578,20 @@ app.addEventListener('click', e => {
     resaDo(() => T().insert(rows), isClub ? (rows.length > 1 ? `${rows.length} demandes envoyées, en attente de validation.` : 'Demande envoyée, en attente de validation.') : (rows.length > 1 ? `${rows.length} réservations ajoutées.` : 'Réservation ajoutée.'));
     return;
   }
-  if (d.clok) { const r = cloud.resas.find(x => x.id === d.clok); const go = () => resaDo(() => T().update({status: 'ok', decided_by: cloud.user, decided_at: now(), reason: null}).eq('id', d.clok), 'Créneau validé.');
+  if (d.clok) { const r = cloud.resas.find(x => x.id === d.clok);
     const cl = r ? resaClash(r, cloud.resas).filter(x => x.status === 'ok') : [];
-    if (cl.length) askConfirm('Stade déjà occupé', `Sur ce créneau, il y a déjà :<br>${cl.map(x => `• ${clHours(x)} ${isBlock(x) ? '⛔ créneau bloqué' + (x.note ? ' (' + esc(x.note) + ')' : '') : esc(clubOf(x.clubId).name)}`).join('<br>')}<br><br>Valider quand même (entraînements en même temps) ?`, go, 'Oui, valider', false);
-    else go(); return; }
+    const warn = cl.length ? `<b style="color:var(--danger)">Stade déjà occupé sur ce créneau :</b><br>${cl.map(x => `• ${clHours(x)} ${isBlock(x) ? '⛔ créneau bloqué' + (x.note ? ' (' + esc(x.note) + ')' : '') : esc(clubOf(x.clubId).name)}`).join('<br>')}<br>Vous pouvez valider quand même (entraînements en même temps).` : '';
+    askRemark('Valider la demande ?', warn, 'Remarque pour le club (facultatif)', 'Valider', '', txt => resaDo(() => T().update({status: 'ok', reason: txt || null, decided_by: cloud.user, decided_at: now()}).eq('id', d.clok), 'Créneau validé.'));
+    return; }
   if (d.clokser) { const n = cloud.resas.filter(x => x.series === d.clokser && x.status === 'pending').length;
-    askConfirm('Valider toute la série ?', `${n} demande(s) de cette série seront validées.`, () => resaDo(() => T().update({status: 'ok', decided_by: cloud.user, decided_at: now()}).eq('series', d.clokser).eq('status', 'pending'), 'Série validée.'), 'Oui, valider', false); return; }
+    askRemark('Valider toute la série ?', `${n} demande(s) de cette série seront validées.`, 'Remarque pour le club (facultatif)', 'Valider la série', '', txt => resaDo(() => T().update({status: 'ok', reason: txt || null, decided_by: cloud.user, decided_at: now()}).eq('series', d.clokser).eq('status', 'pending'), 'Série validée.')); return; }
   if (d.clko) {
-    const bg = document.createElement('div'); bg.className = 'modal-bg';
-    bg.innerHTML = `<div class="modal"><h3>Refuser la demande ?</h3><label class="f" style="display:flex">Motif (visible par le club, facultatif)<input id="koWhy" placeholder="ex. stade fermé, damage"></label>
-      <div class="row" style="margin-top:10px"><button class="btn sec" data-a="no">Annuler</button><button class="btn danger" data-a="yes">Refuser</button></div></div>`;
-    bg.addEventListener('click', ev => { const a = ev.target.dataset.a; if (ev.target === bg || a === 'no') bg.remove();
-      if (a === 'yes') { const why = bg.querySelector('#koWhy').value.trim(); bg.remove(); resaDo(() => T().update({status: 'refused', reason: why || null, decided_by: cloud.user, decided_at: now()}).eq('id', d.clko), 'Demande refusée.'); } });
-    document.body.appendChild(bg); return;
+    askRemark('Refuser la demande ?', '', 'Motif ou remarque pour le club (facultatif)', 'Refuser', 'danger', txt => resaDo(() => T().update({status: 'refused', reason: txt || null, decided_by: cloud.user, decided_at: now()}).eq('id', d.clko), 'Demande refusée.'));
+    return;
   }
-  if (d.cldel) { askConfirm(isClub ? 'Annuler cette demande ?' : 'Supprimer cette réservation ?', '', () => resaDo(() => T().delete().eq('id', d.cldel), isClub ? 'Demande annulée.' : 'Réservation supprimée.'), 'Oui'); return; }
+  if (d.cldel) { const r = cloud.resas.find(x => x.id === d.cldel), bl = r && isBlock(r);
+    askConfirm(isClub ? 'Annuler cette demande ?' : bl ? 'Débloquer ce créneau ?' : 'Supprimer cette réservation ?', bl ? `${esc(stadeOf(r.stadeId).name)}, ${frLong(r.date)} : le stade redevient disponible ce jour-là (le reste du blocage est gardé).` : '',
+      () => resaDo(() => T().delete().eq('id', d.cldel), isClub ? 'Demande annulée.' : bl ? 'Créneau débloqué.' : 'Réservation supprimée.'), 'Oui'); return; }
   if (d.cldelser) {
     const r0 = cloud.resas.find(x => x.series === d.cldelser), from = isClub ? todayISO() : ui.clWeek;
     const n = cloud.resas.filter(x => x.series === d.cldelser && x.date >= from && (!isClub || x.status === 'pending')).length;
