@@ -570,8 +570,12 @@ async function cloudAfterLogin(user) {
   load(); // copie locale de cet appareil (ou données vides)
   try {
     const {data: prof} = await cloud.sb.from('profiles').select('role,login').eq('user_id', user.id).maybeSingle();
-    cloud.role = prof && prof.role === 'club' ? 'club' : 'staff';
+    cloud.role = prof && ['club', 'viewer'].includes(prof.role) ? prof.role : 'staff';
   } catch (e) { cloud.role = 'staff'; }
+  if (cloud.role === 'viewer') { // chef de secteur : rotation des secteurs, en lecture seule
+    ui.page = 'planning'; cloudStatus('ok');
+    await viewerLoad(); render(); return;
+  }
   if (cloud.role === 'club') { // compte d'un club : uniquement les réservations
     ui.page = 'clubs'; cloudStatus('ok');
     await clubsLoad(true);
@@ -669,7 +673,18 @@ document.getElementById('btnCloud').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudPull(); });
 window.addEventListener('focus', () => cloudPull());
 window.addEventListener('online', () => { cloudPull(); scheduleCloud(); });
-setInterval(() => { if (document.visibilityState === 'visible') { cloudPull(); clubsLoad(false, true); } }, 15000);
+setInterval(() => { if (document.visibilityState === 'visible') { if (cloud.role === 'viewer') { viewerLoad(true); return; } cloudPull(); clubsLoad(false, true); } }, 15000);
+// Compte « lecture seule » (chefs de secteur) : seulement ce qu'il faut pour la rotation, lu via planning_view()
+async function viewerLoad(quiet) {
+  try {
+    const {data, error} = await cloud.sb.rpc('planning_view'); if (error) throw error;
+    const before = JSON.stringify(cloud.view || null);
+    cloud.view = data || null;
+    if (cloud.view) { cloud.view.settings = cloud.view.settings || {}; cloud.view.season = cloud.view.season || {}; ['placement'].forEach(k => cloud.view.season[k] = cloud.view.season[k] || {}); cloud.view.season.overrides = cloud.view.season.overrides || []; }
+    if (quiet && before === JSON.stringify(cloud.view)) return;
+    if (quiet) cloudRender();
+  } catch (e) { console.warn(e); if (!quiet) toast('Planning : connexion impossible.'); }
+}
 
 /* ============================================================
    Fichier partagé (synchronisation entre plusieurs ordinateurs)
@@ -816,6 +831,8 @@ setInterval(checkRemote, 15000);
    ============================================================ */
 const ui = { page: 'pida', viewArchive: null, pidaDate: todayISO(), planDate: addDays(todayISO(), 1), exDate: todayISO(), hist: {} };
 function ctx() {
+  if (cloud.role === 'viewer') return cloud.view && cloud.view.settings.agents ? {settings: cloud.view.settings, season: cloud.view.season, readonly: true, viewer: true}
+    : {settings: db.settings, season: db.season, readonly: true, viewer: true};
   if (ui.viewArchive) {
     const a = db.archives.find(x => x.id === ui.viewArchive);
     if (a) return {settings: a.settings, season: a, readonly: true};
@@ -1117,19 +1134,22 @@ function render() {
   const C = ctx();
   if (!C.readonly && ui.page === 'planning') { ui.page = 'pointage'; ui.ptTab = 'rotation'; }
   document.getElementById('seasonLabel').textContent = C.season.name;
-  const isClub = cloud.role === 'club';
+  const isClub = cloud.role === 'club', isViewer = cloud.role === 'viewer';
   if (isClub) ui.page = 'clubs';
+  if (isViewer) ui.page = 'planning';
   const nPend = isClub ? 0 : cloud.resas.filter(r => r.status === 'pending').length;
   document.getElementById('nav').innerHTML = PAGES
-    .filter(p => isClub ? p.id === 'clubs' : C.readonly ? ['planning','pida','exercices'].includes(p.id) : !p.archiveOnly)
+    .filter(p => isClub ? p.id === 'clubs' : isViewer ? p.id === 'planning' : C.readonly ? ['planning','pida','exercices'].includes(p.id) : !p.archiveOnly)
     .map(p => `<button class="${ui.page === p.id ? 'active' : ''}" data-page="${p.id}">${p.label}${p.id === 'clubs' && nPend ? ` <span class="nbadge">${nPend}</span>` : ''}</button>`).join('');
-  ['btnSave', 'btnLoad'].forEach(id => document.getElementById(id).style.display = isClub ? 'none' : '');
-  document.getElementById('seasonLabel').style.display = isClub ? 'none' : '';
+  ['btnSave', 'btnLoad'].forEach(id => document.getElementById(id).style.display = isClub || isViewer ? 'none' : '');
+  document.getElementById('seasonLabel').style.display = isClub || isViewer ? 'none' : '';
   refreshSharedUI();
   document.getElementById('btnSettings').className = ui.page === 'reglages' ? 'active' : '';
   document.getElementById('btnSettings').style.display = C.readonly || isClub ? 'none' : '';
-  document.body.classList.toggle('club-mode', isClub);
+  document.body.classList.toggle('club-mode', isClub || isViewer);
   let h = '';
+  if (isViewer) { h += cloud.view ? pagePlanning(C) : '<div class="card"><h2>Rotation des secteurs</h2><p>Chargement… (si rien ne s\'affiche, vérifiez la connexion internet)</p></div>';
+    document.getElementById('app').innerHTML = h; afterRender(C); return; }
   if (C.readonly) h += `<div class="banner noprint">📚 Vous consultez l'historique de <b>${esc(C.season.name)}</b> (lecture seule).
      <button class="btn sec" data-act="exitArchive">Revenir à la saison en cours</button></div>`;
   if (C.readonly) {
