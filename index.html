@@ -572,9 +572,9 @@ async function cloudAfterLogin(user) {
     const {data: prof} = await cloud.sb.from('profiles').select('role,login').eq('user_id', user.id).maybeSingle();
     cloud.role = prof && ['club', 'viewer'].includes(prof.role) ? prof.role : 'staff';
   } catch (e) { cloud.role = 'staff'; }
-  if (cloud.role === 'viewer') { // chef de secteur : rotation des secteurs, en lecture seule
-    ui.page = 'planning'; cloudStatus('ok');
-    await viewerLoad(); render(); return;
+  if (cloud.role === 'viewer') { // chef de secteur : planning des stades, en lecture seule
+    ui.page = 'clubs'; cloudStatus('ok');
+    await clubsLoad(true); render(); return;
   }
   if (cloud.role === 'club') { // compte d'un club : uniquement les réservations
     ui.page = 'clubs'; cloudStatus('ok');
@@ -673,18 +673,7 @@ document.getElementById('btnCloud').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudPull(); });
 window.addEventListener('focus', () => cloudPull());
 window.addEventListener('online', () => { cloudPull(); scheduleCloud(); });
-setInterval(() => { if (document.visibilityState === 'visible') { if (cloud.role === 'viewer') { viewerLoad(true); return; } cloudPull(); clubsLoad(false, true); } }, 15000);
-// Compte « lecture seule » (chefs de secteur) : seulement ce qu'il faut pour la rotation, lu via planning_view()
-async function viewerLoad(quiet) {
-  try {
-    const {data, error} = await cloud.sb.rpc('planning_view'); if (error) throw error;
-    const before = JSON.stringify(cloud.view || null);
-    cloud.view = data || null;
-    if (cloud.view) { cloud.view.settings = cloud.view.settings || {}; cloud.view.season = cloud.view.season || {}; ['placement'].forEach(k => cloud.view.season[k] = cloud.view.season[k] || {}); cloud.view.season.overrides = cloud.view.season.overrides || []; }
-    if (quiet && before === JSON.stringify(cloud.view)) return;
-    if (quiet) cloudRender();
-  } catch (e) { console.warn(e); if (!quiet) toast('Planning : connexion impossible.'); }
-}
+setInterval(() => { if (document.visibilityState === 'visible') { cloudPull(); clubsLoad(false, true); } }, 15000);
 
 /* ============================================================
    Fichier partagé (synchronisation entre plusieurs ordinateurs)
@@ -831,8 +820,6 @@ setInterval(checkRemote, 15000);
    ============================================================ */
 const ui = { page: 'pida', viewArchive: null, pidaDate: todayISO(), planDate: addDays(todayISO(), 1), exDate: todayISO(), hist: {} };
 function ctx() {
-  if (cloud.role === 'viewer') return cloud.view && cloud.view.settings.agents ? {settings: cloud.view.settings, season: cloud.view.season, readonly: true, viewer: true}
-    : {settings: db.settings, season: db.season, readonly: true, viewer: true};
   if (ui.viewArchive) {
     const a = db.archives.find(x => x.id === ui.viewArchive);
     if (a) return {settings: a.settings, season: a, readonly: true};
@@ -1136,20 +1123,18 @@ function render() {
   document.getElementById('seasonLabel').textContent = C.season.name;
   const isClub = cloud.role === 'club', isViewer = cloud.role === 'viewer';
   if (isClub) ui.page = 'clubs';
-  if (isViewer) ui.page = 'planning';
-  const nPend = isClub ? 0 : cloud.resas.filter(r => r.status === 'pending').length;
+  if (isViewer) ui.page = 'clubs';
+  const nPend = isClub || isViewer ? 0 : cloud.resas.filter(r => r.status === 'pending').length;
   document.getElementById('nav').innerHTML = PAGES
-    .filter(p => isClub ? p.id === 'clubs' : isViewer ? p.id === 'planning' : C.readonly ? ['planning','pida','exercices'].includes(p.id) : !p.archiveOnly)
+    .filter(p => isClub ? p.id === 'clubs' : isViewer ? p.id === 'clubs' : C.readonly ? ['planning','pida','exercices'].includes(p.id) : !p.archiveOnly)
     .map(p => `<button class="${ui.page === p.id ? 'active' : ''}" data-page="${p.id}">${p.label}${p.id === 'clubs' && nPend ? ` <span class="nbadge">${nPend}</span>` : ''}</button>`).join('');
   ['btnSave', 'btnLoad'].forEach(id => document.getElementById(id).style.display = isClub || isViewer ? 'none' : '');
   document.getElementById('seasonLabel').style.display = isClub || isViewer ? 'none' : '';
   refreshSharedUI();
   document.getElementById('btnSettings').className = ui.page === 'reglages' ? 'active' : '';
-  document.getElementById('btnSettings').style.display = C.readonly || isClub ? 'none' : '';
+  document.getElementById('btnSettings').style.display = C.readonly || isClub || isViewer ? 'none' : '';
   document.body.classList.toggle('club-mode', isClub || isViewer);
   let h = '';
-  if (isViewer) { h += cloud.view ? pagePlanning(C) : '<div class="card"><h2>Rotation des secteurs</h2><p>Chargement… (si rien ne s\'affiche, vérifiez la connexion internet)</p></div>';
-    document.getElementById('app').innerHTML = h; afterRender(C); return; }
   if (C.readonly) h += `<div class="banner noprint">📚 Vous consultez l'historique de <b>${esc(C.season.name)}</b> (lecture seule).
      <button class="btn sec" data-act="exitArchive">Revenir à la saison en cours</button></div>`;
   if (C.readonly) {
@@ -2365,7 +2350,7 @@ const CLUB_COLORS = ['#1f5f99', '#c2410c', '#15803d', '#7c3aed', '#b91c1c', '#0e
 const CLUB_LOGINS = {"Club des Sports d'Auron": 'csa', 'Gazélec': 'gazelec', 'Inter Club Nice': 'icn', 'ESF': 'esf'};
 // Stades et clubs : dans les données de l'équipe ; pour un compte club, lus via club_setup()
 function CL() {
-  if (cloud.role === 'club') return cloud.setup || {stades: [], clubs: []};
+  if (cloud.role !== 'staff') return cloud.setup || {stades: [], clubs: []};
   if (!db.clubs) db.clubs = {
     stades: ['Colombier', 'Les Prés', 'Bas Bouchiet'].map(n => ({id: uid(), name: n})),
     clubs: Object.keys(CLUB_LOGINS).map((n, i) => ({id: uid(), name: n, color: CLUB_COLORS[i], login: CLUB_LOGINS[n]})),
@@ -2389,7 +2374,7 @@ const fromRow = r => ({id: r.id, date: r.day, stadeId: r.stade_id, clubId: r.clu
 async function clubsLoad(first, quiet) {
   if (!cloud.sb || !cloud.user) return;
   try {
-    if (cloud.role === 'club') { const {data, error} = await cloud.sb.rpc('club_setup'); if (error) throw error; cloud.setup = data || {stades: [], clubs: []}; }
+    if (cloud.role !== 'staff') { const {data, error} = await cloud.sb.rpc('club_setup'); if (error) throw error; cloud.setup = data || {stades: [], clubs: []}; }
     const {data, error} = await cloud.sb.from('reservations').select('*').gte('day', addDays(todayISO(), -120));
     if (error) throw error;
     if (cloud.role === 'staff') { const had = JSON.stringify(db.clubs || null); CL(); if (JSON.stringify(db.clubs) !== had) save(); } // stades/clubs lisibles par les comptes clubs
@@ -2527,17 +2512,19 @@ function pageClubs(C) {
   const shown = R.filter(r => r.date >= wk && r.date <= days[6] && r.status !== 'refused').sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
   const cell = (d, st) => shown.filter(r => r.date === d && r.stadeId === st.id).map(r => {
     const c = clubOf(r.clubId);
-    return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${isBlock(r) && cloud.role !== 'club' ? ` <button class="x noprint cl-unb" data-cldel="${r.id}" title="Débloquer ce jour-là seulement">débloquer</button>` : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`;
+    return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${isBlock(r) && cloud.role === 'staff' ? ` <button class="x noprint cl-unb" data-cldel="${r.id}" title="Débloquer ce jour-là seulement">débloquer</button>` : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`;
   }).join('') || '<span class="cl-free">—</span>';
   let h = '';
   if (isClub) h += `<div class="card noprint cl-head" style="border-left:6px solid ${mine ? mine.color : '#64748b'}"><h2>${mine ? esc(mine.name) : 'Compte club'}</h2><p class="hint" style="margin:0">${mine
     ? 'Réservation des stades. Chaque demande reste « en attente » jusqu\'à sa validation par le service des pistes.'
     : `Votre identifiant « ${esc(cloud.user)} » n'est relié à aucun club. Contactez le service des pistes.`}</p></div>`;
   let planning = '';
+  const isViewer = cloud.role === 'viewer';
+  if (isViewer) h += `<div class="card noprint cl-head"><h2>Planning des stades</h2><p class="hint" style="margin:0">Consultation seule : créneaux validés des clubs et blocages.</p></div>`;
   if ((ui.clNews || []).length) h += `<div class="card noprint cl-news"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">🔔 Nouveau</h2><button class="btn sec" data-act="clNewsOk">J'ai vu</button></div>
     <ul>${ui.clNews.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
   const ps = pushState();
-  if ((!isClub || K.pushClubs) && !ui.clBellHide && ps !== 'on' && ps !== 'denied') h += ps === 'ios'
+  if (!isViewer && (!isClub || K.pushClubs) && !ui.clBellHide && ps !== 'on' && ps !== 'denied') h += ps === 'ios'
     ? `<div class="card noprint cl-bell"><span>🔔 Pour recevoir les notifications sur iPhone : touchez <b>Partager</b> puis <b>« Sur l'écran d'accueil »</b>, ouvrez le site depuis la nouvelle icône, puis activez-les ici.</span><button class="btn sec" data-act="clBellNo">OK</button></div>`
     : ps === 'no' ? '' : `<div class="card noprint cl-bell"><span>🔔 Recevoir une notification sur cet appareil quand ${isClub ? 'une demande reçoit une réponse' : 'un club fait une demande'}, même site fermé.</span>
     <span class="row"><button class="btn" data-act="clBell">Activer</button><button class="btn sec" data-act="clBellNo">Plus tard</button></span></div>`;
@@ -2564,7 +2551,7 @@ function pageClubs(C) {
     <h3 style="margin:12px 0 6px">${frLong(dd)}</h3>
     ${K.stades.map(st => { const l = shown.filter(r => r.date === dd && r.stadeId === st.id);
       return `<div class="cl-pst"><div class="cl-pst-n">${esc(st.name)}</div>${l.length ? l.map(r => { const c = clubOf(r.clubId);
-        return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${isBlock(r) && cloud.role !== 'club' ? ` <button class="x noprint cl-unb" data-cldel="${r.id}" title="Débloquer ce jour-là seulement">débloquer</button>` : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`; }).join('') : '<div class="cl-libre">Libre toute la journée</div>'}</div>`; }).join('')}
+        return `<div class="cl-r${clCls(r)}" style="border-left-color:${c.color}"><b>${clHours(r)}</b> ${isBlock(r) ? '⛔ Bloqué' : esc(c.name)}${r.status === 'pending' ? ' <span class="cl-wait">en attente</span>' : ''}${isBlock(r) && cloud.role === 'staff' ? ` <button class="x noprint cl-unb" data-cldel="${r.id}" title="Débloquer ce jour-là seulement">débloquer</button>` : ''}${r.note ? `<br><i>${esc(r.note)}</i>` : ''}</div>`; }).join('') : '<div class="cl-libre">Libre toute la journée</div>'}</div>`; }).join('')}
   </div>`;
   planning += `<div class="card" id="pr-clubs">${isClub ? '<h2 class="cl-phone" style="margin-bottom:4px">Planning des stades</h2>' : ''}${phonePlan}<div class="cl-desk">
     <div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -2583,6 +2570,7 @@ function pageClubs(C) {
     </div><div class="cl-legend">${K.clubs.map(c => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}<span><i class="blk-i"></i>bloqué</span><span class="noprint"><i class="pend-i"></i>en attente de validation</span></div>
   </div>`;
   if (!isClub) h += planning;
+  if (isViewer) return h;
   // Formulaire
   if (!isClub || mine) {
     const f = ui.clForm || (ui.clForm = {date: wk <= todayISO() && todayISO() <= days[6] ? todayISO() : wk, start: '09:00', end: '12:00'});
