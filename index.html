@@ -172,6 +172,40 @@
   .pt-repos{font-weight:700;letter-spacing:.06em;color:#374151;padding:10px 0 6px}
   .pt-tot{font-weight:700;background:#fffbeb}
   .pt-pv{display:none}
+  .pt-phone{display:none}
+  .pt-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
+  .pt-days button{font:inherit;font-size:11px;text-transform:uppercase;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 0;color:var(--muted);display:flex;flex-direction:column;align-items:center;cursor:pointer}
+  .pt-days button b{font-size:17px;color:var(--ink,#1f2937)}
+  .pt-days button.active{background:var(--accent);border-color:var(--accent);color:#dbeafe}.pt-days button.active b{color:#fff}
+  .pt-psec{margin:12px 0 4px;font-size:12px;font-weight:700;letter-spacing:.05em;color:#15803d}
+  .pt-pc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;background:#fff}
+  .pt-pc.rep{background:#eef0f3}
+  .pt-pn{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px}
+  .pt-pn .pt-rb{font-size:13px;padding:6px 10px}
+  .pt-pr{display:flex;align-items:center;gap:8px;margin-top:4px}
+  .pt-pr input[type=time]{flex:1;min-width:0}
+  .pt-pr label{display:flex;align-items:center;gap:6px;font-size:15px;padding:4px 8px 4px 0}
+  .pt-pr label.man{color:#6b21a8;font-weight:600}
+  .pt-pr input[type=checkbox]{width:20px;height:20px}
+  @media (max-width:700px){
+    .pt-phone{display:block}.pt-desk{display:none}
+    input,select,textarea{font-size:16px!important}
+    .row{gap:8px}
+    .subtabs button{padding:8px 10px;font-size:14px}
+    .plan-big .row>span{flex-wrap:wrap}
+    .plan-big table{font-size:13px}.plan-big th,.plan-big td{padding:4px}
+    .rp-table{table-layout:fixed}
+    .rp-table th,.rp-table td{padding:4px 1px;font-size:11px}
+    .rp-table th span{display:none}
+    .rp-table th:first-child{width:84px}
+    .rp-table td.rp-name{white-space:normal;font-size:12px;overflow-wrap:anywhere}
+    .plan-big table{table-layout:auto!important}
+    .rp-c span{font-size:16px}
+    #app .card{overflow-x:auto}
+    .checks{grid-template-columns:1fr 1fr!important}
+    .toast{left:12px;right:12px;transform:none;bottom:12px}
+  }
+  @media print{.pt-phone{display:none!important}.pt-desk{display:block!important}}
   .login{position:fixed;inset:0;background:linear-gradient(160deg,#0b2545,#1f5f99);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px}
   .login-box{background:#fff;border-radius:14px;padding:26px 24px;width:100%;max-width:360px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
   .login-box label.f{display:flex;margin-bottom:10px}.login-box input{width:100%}
@@ -221,6 +255,14 @@
   }
 </style>
 <meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0b2545">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pistes Auron">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" type="image/png" href="icone-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -412,7 +454,7 @@ function cloudStatus(st) {
   const b = document.getElementById('btnCloud'); if (!b) return;
   const m = {ok: ['☁️', 'Enregistré', 'ok'], saving: ['⏳', 'Envoi…', 'ok'], offline: ['⚠️', 'Hors ligne', 'warn'], error: ['⚠️', 'Erreur', 'warn']}[st] || ['☁️', '', 'ok'];
   b.querySelector('.ico').textContent = m[0]; b.querySelector('.lbl').textContent = m[1]; b.dataset.state = m[2];
-  b.title = (cloud.user ? `Connecté : ${cloud.user}. ` : '') + (st === 'offline' ? 'Pas de connexion : les saisies restent sur cet appareil et partiront dès le retour du réseau.' : 'Cliquez pour vous déconnecter.');
+  b.title = (cloud.user ? `Connecté : ${cloud.user}. ` : '') + (st === 'offline' ? 'Pas de connexion : les saisies restent sur cet appareil et partiront dès le retour du réseau.' : 'Cliquez pour votre compte (mot de passe, déconnexion).');
 }
 const isTyping = () => { const a = document.activeElement; return a && a.closest && a.closest('#app') && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.type !== 'checkbox'; };
 function cloudRender() { if (isTyping()) cloud.renderLater = true; else render(); }
@@ -515,11 +557,38 @@ document.getElementById('loginForm').addEventListener('submit', async e => {
   cloudAfterLogin(data.user);
 });
 document.getElementById('btnCloud').addEventListener('click', () => {
-  askConfirm('Se déconnecter ?', `Vous êtes connecté en tant que <b>${esc(cloud.user)}</b>.${cloud.status === 'offline' ? '<br><br>⚠️ Des saisies n\'ont pas encore été envoyées : elles seront perdues si vous vous déconnectez maintenant.' : ''}<br><br>Les données restent en ligne ; elles sont effacées de cet appareil.`, async () => {
-    try { await cloud.sb.auth.signOut(); } catch (e) {}
-    localStorage.removeItem(KEY); localStorage.removeItem(META);
-    location.reload();
-  }, 'Oui, me déconnecter', false);
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  const pending = cloud.status === 'offline';
+  bg.innerHTML = `<div class="modal"><h3>Mon compte</h3>
+    <p>Connecté en tant que <b>${esc(cloud.user)}</b>. ${pending ? '⚠️ Des saisies attendent le retour du réseau.' : '☁️ Tout est enregistré en ligne.'}</p>
+    <form id="pwForm" style="border-top:1px solid var(--line);padding-top:10px;margin-top:6px">
+      <b style="font-size:14px">Changer mon mot de passe</b>
+      <label class="f" style="display:flex;margin-top:8px">Nouveau mot de passe<input type="password" id="pw1" autocomplete="new-password" minlength="6" required></label>
+      <label class="f" style="display:flex;margin-top:6px">Le retaper<input type="password" id="pw2" autocomplete="new-password" minlength="6" required></label>
+      <div class="err" id="pwErr" style="display:none"></div>
+      <button class="btn" type="submit" style="margin-top:8px">Changer le mot de passe</button>
+    </form>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:10px;margin-top:12px;justify-content:space-between">
+      <button class="btn sec" data-a="no">Fermer</button><button class="btn danger" data-a="out">Se déconnecter</button></div></div>`;
+  bg.addEventListener('click', e => {
+    const a = e.target.dataset.a;
+    if (e.target === bg || a === 'no') bg.remove();
+    if (a === 'out') askConfirm('Se déconnecter ?', `${pending ? '⚠️ Des saisies n\'ont pas encore été envoyées : elles seront perdues.<br><br>' : ''}Les données restent en ligne ; elles sont effacées de cet appareil.`, async () => {
+      try { await cloud.sb.auth.signOut(); } catch (e) {}
+      localStorage.removeItem(KEY); localStorage.removeItem(META); location.reload();
+    }, 'Oui, me déconnecter');
+  });
+  bg.querySelector('#pwForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const a = bg.querySelector('#pw1').value, b = bg.querySelector('#pw2').value, er = bg.querySelector('#pwErr');
+    const fail = m => { er.textContent = m; er.style.display = ''; };
+    if (a.length < 6) return fail('Au moins 6 caractères.');
+    if (a !== b) return fail('Les deux mots de passe ne sont pas identiques.');
+    const {error} = await cloud.sb.auth.updateUser({password: a});
+    if (error) return fail(/fetch|network/i.test(error.message) ? 'Pas de connexion internet.' : /same|different/i.test(error.message) ? 'Choisissez un mot de passe différent de l\'actuel.' : 'Refusé : ' + error.message);
+    bg.remove(); toast('Mot de passe changé.');
+  });
+  document.body.appendChild(bg);
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudPull(); });
 window.addEventListener('focus', () => cloudPull());
@@ -2193,6 +2262,27 @@ function pagePointage(C) {
   if (tab === 'rotation') return bar + pagePlanning(C);
   return bar + pagePointageWeek(C);
 }
+function ptPhoneView(P, wk, days) {
+  const ti = days.indexOf(todayISO());
+  const di = ui.ptDay !== undefined ? ui.ptDay : (ti >= 0 ? ti : 0), d = days[di];
+  let h = `<div class="pt-phone"><div class="pt-days">${days.map((x, i) => `<button class="${i === di ? 'active' : ''}" data-ptday="${i}">${PT_JOURS[i].slice(0, 3)}<b>${x.slice(8)}</b></button>`).join('')}</div>
+    <h3 style="margin:10px 0 6px">${frLong(d)}</h3>`;
+  for (const g of PT_GROUPS) {
+    const list = P.people.filter(p => p.group === g.id); if (!list.length) continue;
+    h += `<div class="pt-psec">${g.name}</div>`;
+    h += list.map(p => {
+      const c = ptCell(wk, p.id, di), pan = ptPan(c), pida = ptPidaOn(c, d, p), auto = c.pida === undefined;
+      if (c.r) return `<div class="pt-pc rep"><div class="pt-pn"><b>${esc(p.name)}</b><button class="pt-rb on" data-ptrep="${p.id}:${di}">Annuler le repos</button></div><div class="pt-repos">REPOS</div></div>`;
+      const hh = ptHours(c);
+      return `<div class="pt-pc"><div class="pt-pn"><b>${esc(p.name)}</b><button class="pt-rb" data-ptrep="${p.id}:${di}">REPOS</button></div>
+        <div class="pt-pr"><input type="time" step="300" value="${esc(c.s)}" data-pts="${p.id}:${di}" aria-label="Embauche"><span>→</span>
+        <input type="time" step="300" value="${esc(c.e)}" data-pte="${p.id}:${di}" aria-label="Débauche"><span class="pt-h">${hh ? fmtH(hh) + ' h' : '—'}</span></div>
+        <div class="pt-pr"><label><input type="checkbox" data-ptpan="${p.id}:${di}" ${pan ? 'checked' : ''}> Panier</label>
+        <label class="${auto ? '' : 'man'}"><input type="checkbox" data-ptpida="${p.id}:${di}" ${pida ? 'checked' : ''}> PIDA</label></div></div>`;
+    }).join('');
+  }
+  return h + `</div>`;
+}
 function pagePointageWeek(C) {
   const P = PT();
   ui.ptWeek = ui.ptWeek || mondayOf(todayISO());
@@ -2237,7 +2327,8 @@ function pagePointageWeek(C) {
     <h2 class="pt-title">${ptTitle(wk)}</h2>
     <p class="hint pt-sub">${ptSub(wk)} · heures = débauche − embauche${pause ? ` − ${pause} min de pause` : ''}</p>
     <p class="hint noprint">Panier coché par défaut. PIDA coché automatiquement pour les artificiers, aides et vigies du plan de tir (lien avec le planning à régler en bas de page) ; vous pouvez le décocher.</p>
-    <div class="tablewrap"><table class="pt-table"><thead><tr><th>Nom Prénom</th>
+    ${ptPhoneView(P, wk, days)}
+    <div class="tablewrap pt-desk"><table class="pt-table"><thead><tr><th>Nom Prénom</th>
       ${days.map((d, i) => `<th class="pt-dh">${PT_JOURS[i]}<br><span>${frs(d)}</span></th>`).join('')}
       <th class="num">Total h</th><th class="num">Paniers</th><th class="num">PIDA</th><th class="num">Repos</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="row noprint" style="margin-top:10px">
@@ -2339,9 +2430,10 @@ app.addEventListener('change', e => {
 app.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.pttab) { ui.ptTab = t.dataset.pttab; render(); window.scrollTo(0, 0); return; }
+  if (t.dataset.ptday !== undefined) { ui.ptDay = +t.dataset.ptday; render(); return; }
   const d = t.dataset, P = d.ptweek || d.ptrep || d.ptx || d.ptreset || d.ptadd || d.ptdel || d.ptmove ? PT() : null;
   if (!P) return;
-  if (d.ptweek !== undefined) { ui.ptWeek = +d.ptweek ? addDays(ui.ptWeek, +d.ptweek) : mondayOf(todayISO()); render(); return; }
+  if (d.ptweek !== undefined) { delete ui.ptDay; ui.ptWeek = +d.ptweek ? addDays(ui.ptWeek, +d.ptweek) : mondayOf(todayISO()); render(); return; }
   if (d.ptrep) {
     const [pid, i] = d.ptrep.split(':'), c = ptCell(ui.ptWeek, pid, +i);
     ptSet(ui.ptWeek, pid, +i, c.r ? {s: P.defaults.start, e: P.defaults.end} : {r: 1}); render(); return;
