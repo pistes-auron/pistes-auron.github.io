@@ -465,6 +465,7 @@ function migrate() {
   }
 }
 function save() {
+  if (cloud.role === 'viewer' || cloud.role === 'club') return;
   db.savedAt = new Date().toISOString();
   scheduleShared(); scheduleCloud();
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -574,7 +575,7 @@ async function cloudAfterLogin(user) {
   } catch (e) { cloud.role = 'staff'; }
   if (cloud.role === 'viewer') { // chef de secteur : planning des stades, en lecture seule
     ui.page = 'clubs'; cloudStatus('ok');
-    await clubsLoad(true); render(); return;
+    await clubsLoad(true); await chefLoad(); render(); return;
   }
   if (cloud.role === 'club') { // compte d'un club : uniquement les réservations
     ui.page = 'clubs'; cloudStatus('ok');
@@ -673,7 +674,19 @@ document.getElementById('btnCloud').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudPull(); });
 window.addEventListener('focus', () => cloudPull());
 window.addEventListener('online', () => { cloudPull(); scheduleCloud(); });
-setInterval(() => { if (document.visibilityState === 'visible') { cloudPull(); clubsLoad(false, true); } }, 15000);
+setInterval(() => { if (document.visibilityState === 'visible') { cloudPull(); clubsLoad(false, true); if (cloud.role === 'viewer' && ui.page === 'repos' && !isTyping()) chefLoad(true); } }, 15000);
+// Chef de secteur : agents, secteurs, roulement et repos (rien d'autre), lus via chef_view() ; repos enregistrés via set_repos()
+async function chefLoad(quiet) {
+  try {
+    const {data, error} = await cloud.sb.rpc('chef_view'); if (error) throw error;
+    if (!data || !data.settings) return;
+    const before = JSON.stringify(cloud.chef || null); cloud.chef = data;
+    db.settings = data.settings; db.season = Object.assign({placement: {}, overrides: []}, data.season || {});
+    db.pointage = {defaults: {start: '08:30', end: '17:00', pause: 60}, people: [], weeks: {}, mapV: 1, repos: data.repos || {}};
+    if (quiet && before !== JSON.stringify(data)) cloudRender(); else if (!quiet) render();
+  } catch (e) { console.warn(e); cloud.chefErr = e.message || String(e); }
+}
+const myChefAgent = () => (db.settings.agents || []).find(a => normN(a.name) === normN(cloud.user));
 
 /* ============================================================
    Fichier partagé (synchronisation entre plusieurs ordinateurs)
@@ -1123,9 +1136,11 @@ function render() {
   document.getElementById('seasonLabel').textContent = C.season.name;
   const isClub = cloud.role === 'club', isViewer = cloud.role === 'viewer';
   if (isClub) ui.page = 'clubs';
-  if (isViewer) ui.page = 'clubs';
+  if (isViewer && ui.page !== 'repos') ui.page = 'clubs';
+  if (cloud.role === 'staff' && !C.readonly && db.pointage && syncReposPointage()) save();
   const nPend = isClub || isViewer ? 0 : cloud.resas.filter(r => r.status === 'pending').length;
-  document.getElementById('nav').innerHTML = PAGES
+  if (isViewer) document.getElementById('nav').innerHTML = [['clubs', 'PLANNING STADES'], ['repos', 'REPOS']].map(([id, l]) => `<button class="${ui.page === id ? 'active' : ''}" data-page="${id}">${l}</button>`).join('');
+  else document.getElementById('nav').innerHTML = PAGES
     .filter(p => isClub ? p.id === 'clubs' : isViewer ? p.id === 'clubs' : C.readonly ? ['planning','pida','exercices'].includes(p.id) : !p.archiveOnly)
     .map(p => `<button class="${ui.page === p.id ? 'active' : ''}" data-page="${p.id}">${p.label}${p.id === 'clubs' && nPend ? ` <span class="nbadge">${nPend}</span>` : ''}</button>`).join('');
   ['btnSave', 'btnLoad'].forEach(id => document.getElementById(id).style.display = isClub || isViewer ? 'none' : '');
@@ -1149,6 +1164,7 @@ function render() {
     h += [pagePlanning, pagePida, pageExercices].map(f => `<div class="pbreak">${f(C)}</div>`).join('');
     document.getElementById('app').innerHTML = h; afterRender(C); return;
   }
+  if (isViewer && ui.page === 'repos') { document.getElementById('app').innerHTML = pageRepos(C); afterRender(C); return; }
   h += ({planning: pagePlanning, pida: pagePidaTabs, plan: pagePidaTabs, exercices: pageExercices, pointage: pagePointage, clubs: pageClubs, reglages: pageReglages, saisons: pageReglages}[ui.page] || pagePlanning)(C);
   document.getElementById('app').innerHTML = h;
   afterRender(C);
@@ -2314,6 +2330,24 @@ function ptHours(c) {
   return Math.max(0, m) / 60;
 }
 const fmtH = h => (Math.round(h * 100) / 100).toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+// Repos saisis ailleurs (chefs de secteur) : report dans Pointage semaine, une seule fois par changement
+function syncReposPointage() {
+  const P = db.pointage; if (!P || !P.repos || !(P.people || []).length) return false;
+  const done = P.reposDone = P.reposDone || {}; let ch = false;
+  for (const [wk, W] of Object.entries(P.repos)) for (const [aid, days0] of Object.entries(W || {})) {
+    const days = days0 || [], prev = (done[wk] || {})[aid] || [];
+    if (JSON.stringify([...days].sort()) === JSON.stringify([...prev].sort())) continue;
+    const pers = P.people.find(p => (ptAgent(p) || {}).id === aid);
+    if (pers) for (let i = 0; i < 7; i++) {
+      const on = days.includes(i), was = prev.includes(i), c = ptCell(wk, pers.id, i);
+      const put = v => { P.weeks[wk] = P.weeks[wk] || {}; P.weeks[wk][pers.id] = P.weeks[wk][pers.id] || {}; P.weeks[wk][pers.id][i] = v; };
+      if (on && !was && !c.r) put({r: 1});
+      if (!on && was && c.r) put({s: P.defaults.start, e: P.defaults.end});
+    }
+    (done[wk] = done[wk] || {})[aid] = [...days]; ch = true;
+  }
+  return ch;
+}
 function ptSet(week, pid, i, c) {
   const P = PT(); P.weeks[week] = P.weeks[week] || {}; P.weeks[week][pid] = P.weeks[week][pid] || {};
   P.weeks[week][pid][i] = c; save();
@@ -2841,7 +2875,12 @@ function pageRepos(C) {
   ui.ptWeek = ui.ptWeek || mondayOf(todayISO());
   const wk = ui.ptWeek, days = [0,1,2,3,4,5,6].map(i => addDays(wk, i));
   const W = (P.repos || {})[wk] || {}, rot = daySectors(S, season, wk);
-  const groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '', name: 'Non placés'}];
+  let groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '', name: 'Non placés'}];
+  const chef = cloud.role === 'viewer';
+  if (chef) { const me = myChefAgent(), sec = me && rot[me.id];
+    if (!cloud.chef) return '<div class="card"><h2>Repos</h2><p>Accès pas encore installé : le service des pistes doit exécuter le fichier 7-repos-chefs-de-secteur.sql dans Supabase.</p></div>';
+    if (!sec) return `<div class="card"><h2>Repos</h2><p>Votre identifiant « ${esc(cloud.user)} » ne correspond à aucun chef de secteur placé cette semaine.</p></div>`;
+    groups = groups.filter(g => g.id === sec); }
   const blocks = groups.map(g => {
     const list = sortAgents(S, S.agents.filter(a => !isDir(a) && (rot[a.id] || '') === g.id));
     if (!list.length) return '';
@@ -2861,8 +2900,8 @@ function pageRepos(C) {
       </div>
       <button class="btn" data-print="pr-repos">🖨️ Imprimer</button>
     </div>
-    <h2>Repos — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(addDays(wk, 6))})</span></h2>
-    <p class="hint noprint">Cliquez sur une case pour mettre l'agent en repos ce jour-là. Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir.</p>
+    <h2>Repos${chef && groups[0] ? ' ' + esc(groups[0].name) : ''} — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(addDays(wk, 6))})</span></h2>
+    <p class="hint noprint">Cliquez sur une case pour mettre l'agent en repos ce jour-là. ${chef ? 'Les agents sont ceux de votre secteur cette semaine (roulement). Le service des pistes voit vos repos aussitôt.</p>' : ''}<span${chef ? ' style="display:none"' : ''}>Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir.</span></p>
     <table class="rp-table"><thead><tr><th>Agent</th>${days.map((d, i) => `<th>${PT_JOURS[i].slice(0, 3)}<br><span>${frs(d)}</span></th>`).join('')}</tr></thead><tbody>${blocks}</tbody></table>
   </div>`;
 }
@@ -2893,6 +2932,10 @@ app.addEventListener('change', e => {
     }
     ptSet(ui.ptWeek, pid, +i, c); render(); return;
   }
+  if (d.rp && cloud.role === 'viewer') { const [aid, i] = d.rp.split(':'), wk = ui.ptWeek, R = P.repos = P.repos || {}, w = R[wk] = R[wk] || {};
+    let l = (w[aid] || []).filter(x => x !== +i); if (t.checked) l.push(+i); l.sort(); w[aid] = l; render();
+    cloud.sb.rpc('set_repos', {wk, agent: aid, days: l}).then(({error}) => { if (error) { toast('Repos non enregistré : ' + (error.message || error)); chefLoad(); } else toast(t.checked ? 'Repos enregistré.' : 'Repos retiré.'); });
+    return; }
   if (d.rp) { const [aid, i] = d.rp.split(':'); const R = P.repos = P.repos || {}, w = R[ui.ptWeek] = R[ui.ptWeek] || {}, l = w[aid] = w[aid] || [];
     if (t.checked) { if (!l.includes(+i)) l.push(+i); } else w[aid] = l.filter(x => x !== +i);
     // Report dans Pointage semaine
