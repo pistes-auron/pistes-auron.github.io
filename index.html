@@ -193,6 +193,9 @@
   .cl-pst-n{font-weight:700;margin-bottom:6px}
   .cl-pst .cl-r{font-size:14px;padding:6px 8px}
   .cl-libre{color:var(--ok);font-size:14px}
+  .cl-news{border-color:#93c5fd;background:#eff6ff}.cl-news ul{margin:8px 0 0;padding-left:20px}.cl-news li{margin:2px 0}
+  .cl-bell{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:14px}
+  .cl-newt{background:#1f5f99;color:#fff}tr.cl-new td{background:#eff6ff}
   .cl-unb{font-size:11px;color:var(--accent);text-decoration:underline;padding:0 2px}
   .cl-r.blk{background:repeating-linear-gradient(135deg,#e2e8f0,#e2e8f0 6px,#f1f5f9 6px,#f1f5f9 12px);color:#334155}
   .blk-i{background:repeating-linear-gradient(135deg,#475569,#475569 3px,#cbd5e1 3px,#cbd5e1 6px)!important}
@@ -2372,9 +2375,35 @@ async function clubsLoad(first, quiet) {
         start_t: r.start, end_t: r.end, note: r.note || '', series: r.series || null, status: 'ok', decided_by: cloud.user, decided_at: new Date().toISOString()})));
       if (!e2) { delete db.clubs.resas; save(); return clubsLoad(first, quiet); }
     }
+    clNotify();
     if (quiet && before === JSON.stringify(cloud.resas)) return;
     if (!first) cloudRender();
   } catch (e) { console.warn(e); cloud.clubsErr = e.message || String(e); if (!quiet && !first) toast(resaErrMsg(e)); }
+}
+// Alertes : nouvelles demandes (équipe) ou réponses reçues (club), depuis le dernier passage sur cet appareil
+function clNotify() {
+  const key = KEY + '-vu-' + cloud.user, isClub = cloud.role === 'club';
+  let seen = null; try { seen = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+  const rel = cloud.resas.filter(r => !isBlock(r) && (isClub ? r.clubLogin === cloud.user && r.status !== 'pending' : r.status === 'pending'));
+  const sig = r => r.id + ':' + r.status, cur = rel.map(sig);
+  try { localStorage.setItem(key, JSON.stringify(cur)); } catch (e) {}
+  if (!seen) return; // première fois sur cet appareil : pas d'avalanche d'alertes
+  const fresh = rel.filter(r => !seen.includes(sig(r))).sort((a, b) => a.date.localeCompare(b.date));
+  if (!fresh.length) return;
+  ui.clFresh = new Set([...(ui.clFresh || []), ...fresh.map(r => r.id)]);
+  const line = r => `${frLong(r.date)}, ${stadeOf(r.stadeId).name} ${r.start}–${r.end}`;
+  let title, lines;
+  if (isClub) {
+    const ok = fresh.filter(r => r.status === 'ok'), ko = fresh.filter(r => r.status === 'refused');
+    title = [ok.length ? `${ok.length} demande${ok.length > 1 ? 's' : ''} validée${ok.length > 1 ? 's' : ''}` : '', ko.length ? `${ko.length} demande${ko.length > 1 ? 's' : ''} refusée${ko.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+    lines = fresh.map(r => `${r.status === 'ok' ? '✅' : '❌'} ${line(r)}${r.reason ? ' — ' + r.reason : ''}`);
+  } else {
+    title = `${fresh.length} nouvelle${fresh.length > 1 ? 's' : ''} demande${fresh.length > 1 ? 's' : ''} de réservation`;
+    lines = fresh.map(r => `${clubOf(r.clubId).name} : ${line(r)}`);
+  }
+  ui.clNews = [...(ui.clNews || []), ...lines].slice(-20);
+  toast('🔔 ' + title);
+  try { if (window.Notification && Notification.permission === 'granted' && document.hidden) new Notification('Service des pistes Auron', {body: title + '\n' + lines.slice(0, 4).join('\n'), icon: 'icone-192.png', tag: 'resas'}); } catch (e) {}
 }
 // Message clair selon l'erreur (table pas encore créée, droits, réseau)
 function resaErrMsg(e) {
@@ -2426,12 +2455,16 @@ function pageClubs(C) {
     ? 'Réservation des stades. Chaque demande reste « en attente » jusqu\'à sa validation par le service des pistes.'
     : `Votre identifiant « ${esc(cloud.user)} » n'est relié à aucun club. Contactez le service des pistes.`}</p></div>`;
   let planning = '';
+  if ((ui.clNews || []).length) h += `<div class="card noprint cl-news"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">🔔 Nouveau</h2><button class="btn sec" data-act="clNewsOk">J'ai vu</button></div>
+    <ul>${ui.clNews.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
+  if (window.Notification && Notification.permission === 'default' && !ui.clBellHide) h += `<div class="card noprint cl-bell"><span>🔔 Recevoir une alerte sur cet appareil quand ${isClub ? 'une demande reçoit une réponse' : 'un club fait une demande'} (site ouvert, même en arrière-plan).</span>
+    <span class="row"><button class="btn" data-act="clBell">Activer</button><button class="btn sec" data-act="clBellNo">Plus tard</button></span></div>`;
   // Demandes à valider (équipe)
   if (!isClub) {
     const pend = R.filter(r => r.status === 'pending').sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     if (pend.length) h += `<div class="card noprint" style="border-color:#f1d58a"><h2>Demandes à valider <span class="nbadge">${pend.length}</span></h2>
       <div class="tablewrap"><table><thead><tr><th>Jour</th><th>Stade</th><th>Horaire</th><th>Club</th><th>Remarque</th><th>Déjà sur ce créneau</th><th></th></tr></thead><tbody>
-      ${pend.map(r => { const cl = resaClash(r, R); return `<tr><td>${frLong(r.date)}</td><td>${esc(stadeOf(r.stadeId).name)}</td><td>${esc(r.start)}–${esc(r.end)}</td>
+      ${pend.map(r => { const cl = resaClash(r, R); return `<tr${(ui.clFresh || new Set()).has(r.id) ? ' class="cl-new"' : ''}><td>${frLong(r.date)}${(ui.clFresh || new Set()).has(r.id) ? ' <span class="tag cl-newt">nouveau</span>' : ''}</td><td>${esc(stadeOf(r.stadeId).name)}</td><td>${esc(r.start)}–${esc(r.end)}</td>
         <td><span class="cl-dot" style="background:${clubOf(r.clubId).color}"></span>${esc(clubOf(r.clubId).name)}</td><td>${esc(r.note)}</td>
         <td style="font-size:13px">${cl.length ? cl.map(x => `${clHours(x)} ${isBlock(x) ? '⛔ bloqué' : esc(clubOf(x.clubId).name)}${x.status === 'pending' ? ' (en attente)' : ''}`).join('<br>') : '<span style="color:var(--ok)">libre</span>'}</td>
         <td style="white-space:nowrap"><button class="btn" data-clok="${r.id}">Valider</button> <button class="btn sec" data-clko="${r.id}">Refuser</button>${r.series ? `<br><button class="x" style="font-size:12px;color:var(--accent)" data-clokser="${r.series}">valider toute la série</button>` : ''}</td></tr>`; }).join('')}
@@ -2499,7 +2532,7 @@ function pageClubs(C) {
     : shown;
   if (isClub) {
     h += `<div class="card noprint"><h2>Mes demandes</h2>${list.length ? `<div class="cl-my">${list.map(r => `<div class="cl-mi st-${r.status}">
-      <div class="cl-mi-top"><b>${frLong(r.date)}</b>${stTag(r.status)}</div>
+      <div class="cl-mi-top"><b>${frLong(r.date)}</b><span>${(ui.clFresh || new Set()).has(r.id) ? '<span class="tag cl-newt">nouveau</span> ' : ''}${stTag(r.status)}</span></div>
       <div>${esc(stadeOf(r.stadeId).name)} · <b>${esc(r.start)}–${esc(r.end)}</b>${r.note ? ` · <i>${esc(r.note)}</i>` : ''}</div>
       ${r.reason ? `<div class="cl-why${r.status === 'ok' ? ' ok' : ''}">${r.status === 'refused' ? 'Motif' : 'Remarque du service des pistes'} : ${esc(r.reason)}</div>` : ''}
       ${r.status === 'pending' ? `<div class="cl-mi-act"><button class="btn sec" data-cldel="${r.id}">Annuler</button>${r.series ? ` <button class="btn sec" data-cldelser="${r.series}">Annuler la série</button>` : ''}</div>` : ''}
@@ -2540,6 +2573,9 @@ app.addEventListener('click', e => {
   const d = t.dataset;
   if (d.clweek !== undefined) { ui.clWeek = +d.clweek ? addDays(ui.clWeek, +d.clweek) : mondayOf(todayISO()); ui.clForm = null; ui.clDayI = undefined; render(); return; }
   if (d.clday !== undefined) { ui.clDayI = +d.clday; render(); return; }
+  if (d.act === 'clNewsOk') { ui.clNews = []; ui.clFresh = new Set(); render(); return; }
+  if (d.act === 'clBellNo') { ui.clBellHide = true; render(); return; }
+  if (d.act === 'clBell') { Notification.requestPermission().then(p => { toast(p === 'granted' ? 'Alertes activées sur cet appareil.' : 'Alertes refusées par le navigateur.'); render(); }); return; }
   if (!(d.act || '').startsWith('cl') && !d.cldel && !d.cldelser && !d.clrm && !d.clok && !d.clko && !d.clokser) return;
   const K = CL(), isClub = cloud.role === 'club', v = id => (document.getElementById(id) || {}).value || '', T = () => cloud.sb.from('reservations');
   const now = () => new Date().toISOString();
