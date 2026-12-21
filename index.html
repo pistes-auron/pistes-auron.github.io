@@ -2414,9 +2414,20 @@ async function pushEnable(silent) {
   } catch (e) { console.warn(e); if (!silent) pushErr(e.message || String(e)); }
   render();
 }
-function pushErr(msg) { // message qui reste affiché, pour pouvoir le lire ou le recopier
+async function pushTest() {
+  try {
+    const {data: {session}} = await cloud.sb.auth.getSession();
+    const r = await fetch(PUSH_FN, {method: 'POST', headers: {'Content-Type': 'application/json', apikey: CLOUD.key, Authorization: 'Bearer ' + (session && session.access_token || '')}, body: JSON.stringify({action: 'test'})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('réponse ' + r.status));
+    const name = h => /apple/.test(h) ? 'iPhone / Mac (Apple)' : /google|fcm/.test(h) ? 'Chrome / Android (Google)' : /mozilla/.test(h) ? 'Firefox' : /windows|notify/.test(h) ? 'Edge (Windows)' : h;
+    pushErr(j.devices ? `Envoyé à ${j.devices} appareil(s) de votre compte :<br>` + j.results.map(x => `• ${esc(name(x.host))} : ${x.ok ? '<b style="color:var(--ok)">accepté</b>' : `<b style="color:var(--danger)">refusé ${x.status || ''}</b> ${esc(x.detail || '')}`}`).join('<br>') + '<br><br>Si « accepté » mais rien n\'arrive : vérifiez les réglages de notification du téléphone (et le mode Concentration).'
+      : 'Aucun appareil inscrit pour votre compte : cliquez d\'abord sur « Activer » sur chaque appareil.', 'Test des notifications', true);
+  } catch (e) { pushErr('Test impossible : ' + (e.message || e) + ' (pensez à remettre à jour la fonction notifier dans Supabase).'); }
+}
+function pushErr(msg, title, html) { // message qui reste affiché, pour pouvoir le lire ou le recopier
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal"><h3>Notifications : pas encore actives</h3><p>${esc(msg)}</p><div class="row"><button class="btn" data-a="no">OK</button></div></div>`;
+  bg.innerHTML = `<div class="modal"><h3>${title || 'Notifications : pas encore actives'}</h3><p>${html ? msg : esc(msg)}</p><div class="row"><button class="btn" data-a="no">OK</button></div></div>`;
   bg.addEventListener('click', ev => { if (ev.target === bg || ev.target.dataset.a) bg.remove(); }); document.body.appendChild(bg);
 }
 async function pushDisable() {
@@ -2603,7 +2614,7 @@ function pageClubs(C) {
       <div class="row" style="margin-top:8px"><input id="clNewClub" placeholder="Nouveau club"><button class="btn sec" data-act="clAddClub">Ajouter</button></div></div>
   </div>
   <h3 style="margin-top:14px">🔔 Notifications</h3>
-  <p style="margin:4px 0">Cet appareil : ${{on: '<b style="color:var(--ok)">activées</b> <button class="btn sec" data-act="clBellOff">Désactiver</button>', denied: '<b style="color:var(--danger)">bloquées par le navigateur</b> (à autoriser dans les réglages du navigateur pour ce site)', ios: 'sur iPhone, ajoutez d\'abord le site à l\'écran d\'accueil', no: 'non disponibles sur ce navigateur'}[ps] || '<button class="btn" data-act="clBell">Activer sur cet appareil</button>'}</p>
+  <p style="margin:4px 0">Cet appareil : ${{on: '<b style="color:var(--ok)">activées</b> <button class="btn sec" data-act="clBellTest">Envoyer une notification de test</button> <button class="btn sec" data-act="clBellOff">Désactiver</button>', denied: '<b style="color:var(--danger)">bloquées par le navigateur</b> (à autoriser dans les réglages du navigateur pour ce site)', ios: 'sur iPhone, ajoutez d\'abord le site à l\'écran d\'accueil', no: 'non disponibles sur ce navigateur'}[ps] || '<button class="btn" data-act="clBell">Activer sur cet appareil</button>'}</p>
   <label style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="clPushClubs" ${K.pushClubs ? 'checked' : ''}> Proposer aussi les notifications aux clubs (réponse à leurs demandes)</label>
   </details></div>`;
   return h;
@@ -2629,6 +2640,7 @@ app.addEventListener('click', e => {
   if (d.act === 'clBellNo') { ui.clBellHide = true; render(); return; }
   if (d.act === 'clBell') { pushEnable(); return; }
   if (d.act === 'clBellOff') { pushDisable(); return; }
+  if (d.act === 'clBellTest') { pushTest(); return; }
   if (!(d.act || '').startsWith('cl') && !d.cldel && !d.cldelser && !d.clrm && !d.clok && !d.clko && !d.clokser) return;
   const K = CL(), isClub = cloud.role === 'club', v = id => (document.getElementById(id) || {}).value || '', T = () => cloud.sb.from('reservations');
   const now = () => new Date().toISOString();
