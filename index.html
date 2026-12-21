@@ -1320,7 +1320,7 @@ function pagePida(C) {
   return h;
 }
 /* ---------- PIDA en cours (suivi le jour J) ---------- */
-const LIVE_RES = [['novis', 'Pas de visu'], ['neg', 'Négatif'], ['leger', 'Léger positif'], ['pos', 'Positif']];
+const LIVE_RES = [['novis', 'Pas de visu'], ['neg', 'Négatif'], ['leger', 'Léger positif'], ['pos', 'Positif'], ['rate', 'Raté de tir']];
 function tirNumbers(t) {
   const out = [];
   String((t && t.numbers) || '').split(/[,;]+/).map(x => x.trim()).filter(Boolean).forEach(tok => {
@@ -1376,7 +1376,7 @@ function pageLive(C) {
     return h;
   }
   h += `<p class="hint"><b>${allKeys.length}</b> tir(s) · prêts : <b>${cnt(r => r.state === 'pret')}</b> · non tirés : <b>${cnt(r => r.state === 'nontire')}</b> · charges explosées : <b>${cnt(r => r.boomAt)}</b>
-    · positifs : <b>${cnt(r => r.result === 'pos' || r.result === 'leger')}</b></p>`;
+    · positifs : <b>${cnt(r => r.result === 'pos' || r.result === 'leger')}</b>${cnt(r => r.result === 'rate') ? ` · ratés : <b>${cnt(r => r.result === 'rate')}</b>` : ''}</p>`;
   const noNum = teams.some(t => t.items.some(it => !it.numbers.length && it.base.startsWith('t:')));
   if (noNum) h += `<div class="warn noprint" style="margin-bottom:10px">Certains tirs n'ont pas encore de numéros : ils s'affichent sur une seule ligne. Ajoutez-les dans Réglages › Tirs.</div>`;
   const secName = id => id === GAZEX.id ? GAZEX.name : sectorName(S, id);
