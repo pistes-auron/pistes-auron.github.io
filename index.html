@@ -503,7 +503,14 @@ document.getElementById('loginForm').addEventListener('submit', async e => {
   err.style.display = 'none'; btn.disabled = true; btn.textContent = 'Connexion…';
   const {data, error} = await cloud.sb.auth.signInWithPassword({email: u.includes('@') ? u : `${u}@${CLOUD.domain}`, password: p});
   btn.disabled = false; btn.textContent = 'Se connecter';
-  if (error) { err.textContent = /fetch|network/i.test(error.message) ? 'Pas de connexion internet.' : 'Identifiant ou mot de passe incorrect.'; err.style.display = ''; return; }
+  if (error) {
+    const m = error.message || '';
+    err.textContent = /fetch|network/i.test(m) ? 'Pas de connexion internet.'
+      : /not confirmed/i.test(m) ? 'Ce compte n\'est pas confirmé (Supabase › Authentication › Users).'
+      : /invalid login|credentials/i.test(m) ? 'Identifiant ou mot de passe incorrect.'
+      : 'Connexion refusée : ' + m;
+    err.style.display = ''; return;
+  }
   document.getElementById('lgPass').value = '';
   cloudAfterLogin(data.user);
 });
