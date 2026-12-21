@@ -1432,7 +1432,7 @@ function pageLive(C) {
       <div class="tablewrap" style="padding:6px 10px"><table><thead><tr><th>Tir</th><th>N°</th><th>Prêt à tirer / non tiré</th><th>Charge explosée</th><th>Résultat</th><th>Observation</th></tr></thead><tbody>
       ${t.items.map(it => (it.numbers.length ? it.numbers : ['']).map((n, i, arr) => {
         const k = it.base + '#' + n, r = L[k] || {}, ek = esc(k);
-        const st = r.state ? `<span class="st ${r.state === 'pret' ? 'go' : 'no'}">${r.state === 'pret' ? '✅ Prêt à tirer' : '⛔ Non tiré'} ${hms(r.stateAt)}</span><button class="x noprint" data-lvclr="state" data-lvk="${ek}" title="Annuler">✕</button>`
+        const st = r.state ? `<span class="st ${r.state === 'pret' ? 'go' : 'no'}">${r.state === 'pret' ? '✅ Prêt à tirer ' + hms(r.stateAt) : '⛔ Non tiré'}</span><button class="x noprint" data-lvclr="state" data-lvk="${ek}" title="Annuler">✕</button>`
           : `<button class="lvb go noprint" data-lv="pret" data-lvk="${ek}">Prêt à tirer</button> <button class="lvb no noprint" data-lv="nontire" data-lvk="${ek}">Non tiré</button>`;
         const bm = r.boomAt ? `<span class="st boom">💥 Explosée ${hms(r.boomAt)}</span><button class="x noprint" data-lvclr="boom" data-lvk="${ek}" title="Annuler">✕</button>`
           : `<button class="lvb boom noprint" data-lv="boom" data-lvk="${ek}" ${r.state === 'nontire' ? 'disabled' : ''}>Charge explosée</button>`;
@@ -1935,7 +1935,7 @@ app.addEventListener('click', e => {
   if (d.act && d.act.startsWith('sh')) { sharedAction(d.act); return; }
   if (d.lv && d.lvk) {
     const r = liveRec(d.lvk), now = new Date().toISOString();
-    if (d.lv === 'boom') r.boomAt = now; else { r.state = d.lv; r.stateAt = now; }
+    if (d.lv === 'boom') r.boomAt = now; else { r.state = d.lv; r.stateAt = d.lv === 'pret' ? now : ''; }
     save(); render(); return;
   }
   if (d.lvclr && d.lvk) {
