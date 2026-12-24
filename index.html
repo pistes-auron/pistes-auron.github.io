@@ -163,7 +163,7 @@
   .pt-sec td{background:#f1f5f9;color:#15803d;font-weight:700;letter-spacing:.04em;font-size:13px}
   .pt-name{font-weight:600;white-space:nowrap}
   .pt-day{text-align:center;vertical-align:top}
-  .pt-day input[type=time]{display:block;width:100%;padding:2px 4px;font-size:13px;margin:0 0 2px}
+  .pt-day input[type=time],.pt-day select.qsel{display:block;width:100%;padding:2px 2px;font-size:13px;margin:0 0 2px;min-width:0}
   .pt-foot{display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:2px}
   .pt-h{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
   .pt-rb{font:inherit;font-size:11px;font-weight:700;letter-spacing:.03em;padding:2px 6px;border-radius:5px;border:1px solid #94a3b8;background:#fff;color:#475569;cursor:pointer}
@@ -238,7 +238,7 @@
   .pt-pn{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px}
   .pt-pn .pt-rb{font-size:13px;padding:6px 10px}
   .pt-pr{display:flex;align-items:center;gap:8px;margin-top:4px}
-  .pt-pr input[type=time]{flex:1;min-width:0}
+  .pt-pr input[type=time],.pt-pr select.qsel{flex:1;min-width:0}
   .pt-pr label{display:flex;align-items:center;gap:6px;font-size:15px;padding:4px 8px 4px 0}
   .pt-pr label.man{color:#6b21a8;font-weight:600}
   .pt-pr input[type=checkbox]{width:20px;height:20px}
@@ -284,7 +284,7 @@
     .cl-list td:last-child{margin-left:auto}
   }
   .pt-pm{display:none}
-  .pt-chk{display:flex;justify-content:space-between;gap:4px;margin-top:4px;font-size:11px;color:#475569}
+  .pt-chk{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 4px;margin-top:4px;font-size:11px;color:#475569}
   .pt-chk label{display:flex;align-items:center;gap:2px;cursor:pointer;white-space:nowrap}
   .pt-chk input{margin:0}
   .pt-chk label.man{color:#6b21a8;font-weight:600}
@@ -306,7 +306,7 @@
   @media print{
     body.pt-printing main::before{display:none}
     .toast{display:none!important}
-    .pt-day input,.pt-rb,.pt-h{display:none!important}
+    .pt-day input,.pt-day select,.pt-rb,.pt-h{display:none!important}
     .pt-pv{display:block;font-size:11px;white-space:nowrap}
     .pt-chk{display:none!important}
     .pt-pm{display:block;font-size:10px;color:#374151}
@@ -2349,6 +2349,12 @@ function syncReposPointage() {
   }
   return ch;
 }
+// Choix de l'heure par quart d'heure (liste déroulante : identique sur PC, iPhone et Android)
+const Q_TIMES = (() => { const l = []; for (let m = 0; m < 1440; m += 15) l.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')); return l; })();
+function qSel(v, attrs) {
+  v = v || ''; const list = v && !Q_TIMES.includes(v) ? [...Q_TIMES, v].sort() : Q_TIMES;
+  return `<select class="qsel" ${attrs}>${v ? '' : '<option value="">—</option>'}${list.map(t => `<option${t === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+}
 function ptSet(week, pid, i, c) {
   const P = PT(); P.weeks[week] = P.weeks[week] || {}; P.weeks[week][pid] = P.weeks[week][pid] || {};
   P.weeks[week][pid][i] = c; save();
@@ -2374,6 +2380,9 @@ function ptAutoPida(date, agentId) {
 }
 const isRepos = (agentId, date) => { const w = ((db.pointage || {}).repos || {})[mondayOf(date)] || {}; return (w[agentId] || []).includes((new Date(D(date)).getUTCDay() + 6) % 7); };
 const ptPan = c => !c.r && c.pan !== false;
+// Prime radio (PR) : cochée par défaut les jours travaillés, pour tous sauf le chef des pistes (David)
+const ptNoRad = p => { const a = ptAgent(p); return a ? a.role === 'chefpistes' : ptPrenom(p) === 'david'; };
+const ptRad = (c, p) => !c.r && !ptNoRad(p) && c.rad !== false;
 const ptPidaOn = (c, date, p) => !c.r && (c.pida !== undefined ? c.pida : ptAutoPida(date, (ptAgent(p) || {}).id));
 const ptTitle = week => `POINTAGE Semaine ${isoWeek(week)}`;
 const ptSub = week => { const e = addDays(week, 6); return `SEMAINE DU ${frs(week)} AU ${frs(e)}/${e.slice(2, 4)}`; };
@@ -2784,13 +2793,13 @@ function ptPhoneView(P, wk, days) {
     const list = P.people.filter(p => p.group === g.id); if (!list.length) continue;
     h += `<div class="pt-psec">${g.name}</div>`;
     h += list.map(p => {
-      const c = ptCell(wk, p.id, di), pan = ptPan(c), pida = ptPidaOn(c, d, p), auto = c.pida === undefined;
+      const c = ptCell(wk, p.id, di), pan = ptPan(c), pida = ptPidaOn(c, d, p), auto = c.pida === undefined, rad = ptRad(c, p);
       if (c.r) return `<div class="pt-pc rep"><div class="pt-pn"><b>${esc(p.name)}</b><button class="pt-rb on" data-ptrep="${p.id}:${di}">Annuler le repos</button></div><div class="pt-repos">REPOS</div></div>`;
       const hh = ptHours(c);
       return `<div class="pt-pc"><div class="pt-pn"><b>${esc(p.name)}</b><button class="pt-rb" data-ptrep="${p.id}:${di}">REPOS</button></div>
-        <div class="pt-pr"><input type="time" step="300" value="${esc(c.s)}" data-pts="${p.id}:${di}" aria-label="Embauche"><span>→</span>
-        <input type="time" step="300" value="${esc(c.e)}" data-pte="${p.id}:${di}" aria-label="Débauche"><span class="pt-h">${hh ? fmtH(hh) + ' h' : '—'}</span></div>
-        <div class="pt-pr"><label><input type="checkbox" data-ptpan="${p.id}:${di}" ${pan ? 'checked' : ''}> Panier</label>
+        <div class="pt-pr">${qSel(c.s, `data-pts="${p.id}:${di}" aria-label="Embauche"`)}<span>→</span>
+        ${qSel(c.e, `data-pte="${p.id}:${di}" aria-label="Débauche"`)}<span class="pt-h">${hh ? fmtH(hh) + ' h' : '—'}</span></div>
+        <div class="pt-pr"><label><input type="checkbox" data-ptpan="${p.id}:${di}" ${pan ? 'checked' : ''}> Panier</label>${ptNoRad(p) ? '' : `<label title="Prime radio"><input type="checkbox" data-ptrad="${p.id}:${di}" ${rad ? 'checked' : ''}> PR</label>`}
         <label class="${auto ? '' : 'man'}"><input type="checkbox" data-ptpida="${p.id}:${di}" ${pida ? 'checked' : ''}> PIDA</label></div></div>`;
     }).join('');
   }
@@ -2804,23 +2813,23 @@ function pagePointageWeek(C) {
   for (const g of PT_GROUPS) {
     const list = P.people.filter(p => p.group === g.id);
     if (!list.length) continue;
-    rows += `<tr class="pt-sec"><td colspan="12">SERVICE PISTES — ${g.name}</td></tr>`;
+    rows += `<tr class="pt-sec"><td colspan="13">SERVICE PISTES — ${g.name}</td></tr>`;
     for (const p of list) {
-      let tot = 0, rep = 0, npan = 0, npida = 0;
+      let tot = 0, rep = 0, npan = 0, npida = 0, nrad = 0;
       const cells = days.map((_, i) => {
         const c = ptCell(wk, p.id, i);
-        const pan = ptPan(c), pida = ptPidaOn(c, days[i], p), auto = c.pida === undefined;
-        if (pan) npan++; if (pida) npida++;
+        const pan = ptPan(c), pida = ptPidaOn(c, days[i], p), auto = c.pida === undefined, rad = ptRad(c, p);
+        if (pan) npan++; if (pida) npida++; if (rad) nrad++;
         if (c.r) { rep++; return `<td class="pt-day pt-rep"><div class="pt-repos">REPOS</div><button class="pt-rb on" data-ptrep="${p.id}:${i}" title="Annuler le repos">Annuler</button></td>`; }
         const h = ptHours(c); tot += h;
-        return `<td class="pt-day"><input type="time" step="300" value="${esc(c.s)}" data-pts="${p.id}:${i}" title="Embauche">
-          <input type="time" step="300" value="${esc(c.e)}" data-pte="${p.id}:${i}" title="Débauche">
+        return `<td class="pt-day">${qSel(c.s, `data-pts="${p.id}:${i}" title="Embauche"`)}
+          ${qSel(c.e, `data-pte="${p.id}:${i}" title="Débauche"`)}
           <span class="pt-pv">${esc(c.s || '—')} – ${esc(c.e || '—')}</span><div class="pt-foot"><span class="pt-h">${h ? fmtH(h) + ' h' : '—'}</span><button class="pt-rb" data-ptrep="${p.id}:${i}">REPOS</button></div>
-          <div class="pt-chk"><label title="Panier repas"><input type="checkbox" data-ptpan="${p.id}:${i}" ${pan ? 'checked' : ''}>Panier</label>
+          <div class="pt-chk"><label title="Panier repas"><input type="checkbox" data-ptpan="${p.id}:${i}" ${pan ? 'checked' : ''}>Panier</label>${ptNoRad(p) ? '' : `<label title="Prime radio"><input type="checkbox" data-ptrad="${p.id}:${i}" ${rad ? 'checked' : ''}>PR</label>`}
           <label title="${auto ? 'Coché automatiquement d\'après le plan de tir' : 'Modifié à la main'}" class="${auto ? '' : 'man'}"><input type="checkbox" data-ptpida="${p.id}:${i}" ${pida ? 'checked' : ''}>PIDA</label></div>
-          <span class="pt-pm">${[pan ? 'Panier' : '', pida ? 'PIDA' : ''].filter(Boolean).join(' · ')}</span></td>`;
+          <span class="pt-pm">${[pan ? 'Panier' : '', rad ? 'PR' : '', pida ? 'PIDA' : ''].filter(Boolean).join(' · ')}</span></td>`;
       }).join('');
-      rows += `<tr><td class="pt-name">${esc(p.name)}</td>${cells}<td class="num pt-tot">${fmtH(tot)}</td><td class="num">${npan}</td><td class="num">${npida}</td><td class="num">${rep}</td></tr>`;
+      rows += `<tr><td class="pt-name">${esc(p.name)}</td>${cells}<td class="num pt-tot">${fmtH(tot)}</td><td class="num">${npan}</td><td class="num">${nrad}</td><td class="num">${npida}</td><td class="num">${rep}</td></tr>`;
     }
   }
   const pause = +P.defaults.pause || 0;
@@ -2839,19 +2848,19 @@ function pagePointageWeek(C) {
     </div>
     <h2 class="pt-title">${ptTitle(wk)}</h2>
     <p class="hint pt-sub">${ptSub(wk)} · heures = débauche − embauche${pause ? ` − ${pause} min de pause` : ''}</p>
-    <p class="hint noprint">Panier coché par défaut. PIDA coché automatiquement pour les artificiers, aides et vigies du plan de tir (lien avec le planning à régler en bas de page) ; vous pouvez le décocher.</p>
+    <p class="hint noprint">Panier et PR (prime radio, sauf David) cochés par défaut les jours travaillés. PIDA coché automatiquement pour les artificiers, aides et vigies du plan de tir (lien avec le planning à régler en bas de page) ; vous pouvez le décocher.</p>
     ${ptPhoneView(P, wk, days)}
     <div class="tablewrap pt-desk"><table class="pt-table"><thead><tr><th>Nom Prénom</th>
       ${days.map((d, i) => `<th class="pt-dh">${PT_JOURS[i]}<br><span>${frs(d)}</span></th>`).join('')}
-      <th class="num">Total h</th><th class="num">Paniers</th><th class="num">PIDA</th><th class="num">Repos</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <th class="num">Total h</th><th class="num">Paniers</th><th class="num" title="Prime radio">PR</th><th class="num">PIDA</th><th class="num">Repos</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="row noprint" style="margin-top:10px">
       <button class="btn sec" data-ptreset="1">Remettre les horaires par défaut sur toute la semaine</button>
     </div>
   </div>`;
   h += `<div class="card noprint"><details><summary>Horaires par défaut et liste du personnel</summary>
     <div class="row" style="margin:12px 0">
-      <label class="f">Embauche par défaut<input type="time" step="300" id="ptDefS" value="${esc(P.defaults.start)}"></label>
-      <label class="f">Débauche par défaut<input type="time" step="300" id="ptDefE" value="${esc(P.defaults.end)}"></label>
+      <label class="f">Embauche par défaut${qSel(P.defaults.start, `id="ptDefS"`)}</label>
+      <label class="f">Débauche par défaut${qSel(P.defaults.end, `id="ptDefE"`)}</label>
       <label class="f">Pause déduite (minutes)<input type="number" min="0" step="5" id="ptDefP" value="${pause}" style="width:110px"></label>
     </div>
     <p class="hint">Les horaires par défaut s'appliquent aux jours que vous n'avez pas modifiés. Mettez la pause à 0 si elle ne doit pas être déduite.</p>
@@ -2924,9 +2933,10 @@ app.addEventListener('change', e => {
   if (d.ptname) { const p = P.people.find(x => x.id === d.ptname); if (p && t.value.trim()) { p.name = t.value.trim(); save(); render(); } return; }
   if (d.ptgroup) { const p = P.people.find(x => x.id === d.ptgroup); if (p) { p.group = t.value; save(); render(); } return; }
   if (d.ptagent) { const p = P.people.find(x => x.id === d.ptagent); if (p) { p.agentId = t.value; save(); render(); } return; }
-  if (d.ptpan || d.ptpida) {
-    const [pid, i] = (d.ptpan || d.ptpida).split(':'), c = {...ptCell(ui.ptWeek, pid, +i)};
+  if (d.ptpan || d.ptpida || d.ptrad) {
+    const [pid, i] = (d.ptpan || d.ptpida || d.ptrad).split(':'), c = {...ptCell(ui.ptWeek, pid, +i)};
     if (d.ptpan) { if (t.checked) delete c.pan; else c.pan = false; }
+    if (d.ptrad) { if (t.checked) delete c.rad; else c.rad = false; }
     else {
       const p = P.people.find(x => x.id === pid), auto = ptAutoPida(addDays(ui.ptWeek, +i), (ptAgent(p) || {}).id);
       if (t.checked === auto) delete c.pida; else c.pida = t.checked;
@@ -3024,7 +3034,7 @@ const colL = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = Str
 const xesc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function ptExportXlsx(wk) {
   const P = PT(), days = [0,1,2,3,4,5,6].map(i => addDays(wk, i));
-  const K = 5, TC = 1 + 7 * K, NC = TC + 4, rows = [], merges = [], heights = {};
+  const K = 6, TC = 1 + 7 * K, NC = TC + 5, rows = [], merges = [], heights = {};
   // styles : 1 titre, 2 sous-titre, 3 en-tête, 4 section, 5 nom, 6 heure, 7 nb heures, 8 repos, 9 total, 10 compteur, 11 sous-en-tête
   const cell = (r, c, v, s, f) => ({r, c, v, s, f});
   let r = 1;
@@ -3037,10 +3047,10 @@ function ptExportXlsx(wk) {
     const c0 = 1 + i * K;
     R1.push(cell(h1, c0, PT_JOURS[i], 3)); R2.push(cell(h2, c0, frs(d), 3));
     for (let k = 1; k < K; k++) { R1.push(cell(h1, c0 + k, '', 3)); R2.push(cell(h2, c0 + k, '', 3)); }
-    R3.push(cell(h3, c0, 'Embauche', 11), cell(h3, c0 + 1, 'Débauche', 11), cell(h3, c0 + 2, 'H', 11), cell(h3, c0 + 3, 'PA', 11), cell(h3, c0 + 4, 'TIR', 11));
+    R3.push(cell(h3, c0, 'Embauche', 11), cell(h3, c0 + 1, 'Débauche', 11), cell(h3, c0 + 2, 'H', 11), cell(h3, c0 + 3, 'PA', 11), cell(h3, c0 + 4, 'PR', 11), cell(h3, c0 + 5, 'TIR', 11));
     merges.push(`${colL(c0)}${h1}:${colL(c0 + K - 1)}${h1}`, `${colL(c0)}${h2}:${colL(c0 + K - 1)}${h2}`);
   });
-  ['TOTAL H', 'PANIERS', 'TIR (PIDA)', 'NB REPOS'].forEach((l, j) => {
+  ['TOTAL H', 'PANIERS', 'PRIME RADIO', 'TIR (PIDA)', 'NB REPOS'].forEach((l, j) => {
     R1.push(cell(h1, TC + j, l, 3)); R2.push(cell(h2, TC + j, '', 3)); R3.push(cell(h3, TC + j, '', 3));
     merges.push(`${colL(TC + j)}${h1}:${colL(TC + j)}${h3}`);
   });
@@ -3050,16 +3060,16 @@ function ptExportXlsx(wk) {
     const sr = [cell(r, 0, `SERVICE PISTES — ${g.name}`, 4)]; for (let c = 1; c < NC; c++) sr.push(cell(r, c, '', 4));
     rows.push(sr); merges.push(`A${r}:${colL(NC - 1)}${r}`); heights[r] = 20; r++;
     for (const p of list) {
-      const row = [cell(r, 0, p.name, 5)]; let tot = 0, rep = 0, npan = 0, npida = 0;
+      const row = [cell(r, 0, p.name, 5)]; let tot = 0, rep = 0, npan = 0, npida = 0, nrad = 0;
       days.forEach((d, i) => {
         const c0 = 1 + i * K, c = ptCell(wk, p.id, i);
         if (c.r) { rep++; row.push(cell(r, c0, 'REPOS', 8)); for (let k = 1; k < K; k++) row.push(cell(r, c0 + k, '', 8)); merges.push(`${colL(c0)}${r}:${colL(c0 + K - 1)}${r}`); return; }
-        const a = tmin(c.s), b = tmin(c.e), hh = ptHours(c), pan = ptPan(c), pida = ptPidaOn(c, d, p); tot += hh; if (pan) npan++; if (pida) npida++;
+        const a = tmin(c.s), b = tmin(c.e), hh = ptHours(c), pan = ptPan(c), pida = ptPidaOn(c, d, p), rad = ptRad(c, p); tot += hh; if (pan) npan++; if (pida) npida++; if (rad) nrad++;
         row.push(cell(r, c0, a === null ? '' : a / 1440, 6), cell(r, c0 + 1, b === null ? '' : b / 1440, 6), cell(r, c0 + 2, hh ? Math.round(hh * 100) / 100 : '', 7),
-          cell(r, c0 + 3, pan ? 1 : '', 10), cell(r, c0 + 4, pida ? 1 : '', 10));
+          cell(r, c0 + 3, pan ? 1 : '', 10), cell(r, c0 + 4, rad ? 1 : '', 10), cell(r, c0 + 5, pida ? 1 : '', 10));
       });
       const cols = k => days.map((_, i) => `${colL(1 + i * K + k)}${r}`).join(',');
-      row.push(cell(r, TC, Math.round(tot * 100) / 100, 9, `SUM(${cols(2)})`), cell(r, TC + 1, npan, 10, `SUM(${cols(3)})`), cell(r, TC + 2, npida, 10, `SUM(${cols(4)})`), cell(r, TC + 3, rep, 10));
+      row.push(cell(r, TC, Math.round(tot * 100) / 100, 9, `SUM(${cols(2)})`), cell(r, TC + 1, npan, 10, `SUM(${cols(3)})`), cell(r, TC + 2, nrad, 10, `SUM(${cols(4)})`), cell(r, TC + 3, npida, 10, `SUM(${cols(5)})`), cell(r, TC + 4, rep, 10));
       rows.push(row); heights[r] = 18; r++;
     }
   }
@@ -3073,7 +3083,7 @@ function ptExportXlsx(wk) {
     }).join('')}</row>`;
   }).join('');
   const cols = `<cols><col min="1" max="1" width="26" customWidth="1"/>${[0,1,2,3,4,5,6].map(i => { const b = 2 + i * K;
-    return `<col min="${b}" max="${b + 1}" width="8" customWidth="1"/><col min="${b + 2}" max="${b + 2}" width="5.5" customWidth="1"/><col min="${b + 3}" max="${b + 4}" width="4.5" customWidth="1"/>`; }).join('')}<col min="${TC + 1}" max="${TC + 4}" width="10" customWidth="1"/></cols>`;
+    return `<col min="${b}" max="${b + 1}" width="8" customWidth="1"/><col min="${b + 2}" max="${b + 2}" width="5.5" customWidth="1"/><col min="${b + 3}" max="${b + 5}" width="4.5" customWidth="1"/>`; }).join('')}<col min="${TC + 1}" max="${TC + 5}" width="10" customWidth="1"/></cols>`;
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="${h3}" topLeftCell="B${h3 + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>
