@@ -292,6 +292,7 @@
   .rp-table th,.rp-table td{border:1px solid var(--line);padding:4px 6px;text-align:center}
   .rp-table th span{font-weight:400;font-size:12px}
   .rp-table td.rp-name{text-align:left;font-weight:600;white-space:nowrap;width:22%}
+  .rp-table input:disabled+span{opacity:.8}.rp-table input:disabled{cursor:default}.rp-table label:has(input:disabled){cursor:default}
   .rp-sec td{background:#f1f5f9;text-align:left!important;font-weight:700;padding:6px 8px!important}
   .rp-n{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
   .rp-c label{display:block;cursor:pointer;min-height:22px}
@@ -2880,14 +2881,14 @@ function pageRepos(C) {
   if (chef) { const me = myChefAgent(), sec = me && rot[me.id];
     if (!cloud.chef) return '<div class="card"><h2>Repos</h2><p>Accès pas encore installé : le service des pistes doit exécuter le fichier 7-repos-chefs-de-secteur.sql dans Supabase.</p></div>';
     if (!sec) return `<div class="card"><h2>Repos</h2><p>Votre identifiant « ${esc(cloud.user)} » ne correspond à aucun chef de secteur placé cette semaine.</p></div>`;
-    groups = groups.filter(g => g.id === sec); }
-  const blocks = groups.map(g => {
+    groups = [...groups.filter(g => g.id === sec), ...groups.filter(g => g.id !== sec && g.id)]; ui.rpMine = sec; } // son secteur d'abord, les autres en consultation
+  const blocks = groups.map(g => { const ro = chef && g.id !== ui.rpMine;
     const list = sortAgents(S, S.agents.filter(a => !isDir(a) && (rot[a.id] || '') === g.id));
     if (!list.length) return '';
     const cnt = days.map((_, i) => list.filter(a => (W[a.id] || []).includes(i)).length);
-    return `<tr class="rp-sec"><td colspan="8">${g.color ? `<span class="dot" style="background:${g.color}"></span>` : ''}${esc(g.name)} <span class="rp-n">${list.length} agents</span></td></tr>
+    return `<tr class="rp-sec${ro ? ' rp-ro' : ''}"><td colspan="8">${g.color ? `<span class="dot" style="background:${g.color}"></span>` : ''}${esc(g.name)} <span class="rp-n">${list.length} agents${ro ? ' · consultation seule' : chef ? ' · votre secteur' : ''}</span></td></tr>
       ${list.map(a => `<tr><td class="rp-name">${esc(a.name)}</td>${days.map((_, i) => { const on = (W[a.id] || []).includes(i);
-        return `<td class="rp-c${on ? ' on' : ''}"><label><input type="checkbox" data-rp="${a.id}:${i}" ${on ? 'checked' : ''}><span>${on ? '✕' : ''}</span></label></td>`; }).join('')}</tr>`).join('')}
+        return `<td class="rp-c${on ? ' on' : ''}"><label><input type="checkbox" data-rp="${a.id}:${i}" ${on ? 'checked' : ''}${ro ? ' disabled' : ''}><span>${on ? '✕' : ''}</span></label></td>`; }).join('')}</tr>`).join('')}
       <tr class="rp-tot"><td>Au travail</td>${cnt.map(n => `<td>${list.length - n}</td>`).join('')}</tr>`;
   }).join('');
   return `<div class="card" id="pr-repos">
@@ -2900,8 +2901,8 @@ function pageRepos(C) {
       </div>
       <button class="btn" data-print="pr-repos">🖨️ Imprimer</button>
     </div>
-    <h2>Repos${chef && groups[0] ? ' ' + esc(groups[0].name) : ''} — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(addDays(wk, 6))})</span></h2>
-    <p class="hint noprint">Cliquez sur une case pour mettre l'agent en repos ce jour-là. ${chef ? 'Les agents sont ceux de votre secteur cette semaine (roulement). Le service des pistes voit vos repos aussitôt.</p>' : ''}<span${chef ? ' style="display:none"' : ''}>Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir.</span></p>
+    <h2>Repos — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(addDays(wk, 6))})</span></h2>
+    <p class="hint noprint">Cliquez sur une case pour mettre l'agent en repos ce jour-là. ${chef ? 'Vous remplissez les repos de votre secteur (en haut) ; les autres secteurs sont affichés en consultation seule. Le service des pistes voit vos repos aussitôt.</p>' : ''}<span${chef ? ' style="display:none"' : ''}>Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir.</span></p>
     <table class="rp-table"><thead><tr><th>Agent</th>${days.map((d, i) => `<th>${PT_JOURS[i].slice(0, 3)}<br><span>${frs(d)}</span></th>`).join('')}</tr></thead><tbody>${blocks}</tbody></table>
   </div>`;
 }
