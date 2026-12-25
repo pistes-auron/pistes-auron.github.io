@@ -312,20 +312,27 @@
   .rp-tot td:first-child{text-align:left}
   @media print{.rp-c.on,.rp-sec td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
   @media print{
+    body.printing:has(#pr-repos.print-target) main::before{display:none}
     #pr-repos{padding:0!important;border:0!important;box-shadow:none!important}
-    #pr-repos h2{font-size:14px;margin:0 0 4px}
-    #pr-repos .rp-bar{display:none!important}
-    #pr-repos .rp-table{table-layout:fixed;outline:0!important;break-inside:avoid;page-break-inside:avoid}
-    #pr-repos .rp-table th,#pr-repos .rp-table td{padding:3px 4px!important;font-size:13px!important;line-height:1.25;height:auto}
-    #pr-repos .rp-table td.rp-name{font-size:14px!important}
+    #pr-repos h2{font-size:16px;margin:0 0 6px;padding-bottom:4px;border-bottom:2px solid #1e3a5f}
+    #pr-repos h2::before{content:"Service des pistes Auron — ";font-weight:700}
+    #pr-repos .rp-bar,#pr-repos .rp-mv{display:none!important}
+    #pr-repos .rp-table{table-layout:fixed;width:100%;border-collapse:collapse;outline:0!important;break-inside:avoid;page-break-inside:avoid}
+    #pr-repos .rp-table th,#pr-repos .rp-table td{border:.75pt solid #94a3b8!important;padding:3px 4px!important;font-size:13px!important;line-height:1.25;height:auto;box-shadow:none!important;background:#fff}
+    #pr-repos .rp-table thead th{background:#e2e8f0!important;color:#1e293b;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #pr-repos .rp-table th:first-child{width:24%}
+    #pr-repos .rp-table th span{display:inline!important;font-size:11px;font-weight:400}
+    #pr-repos .rp-table td.rp-name{font-size:14px!important;font-weight:600}
+    #pr-repos .rp-sec td{background:#f1f5f9!important;font-size:13.5px!important;padding:4px 6px!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #pr-repos .rp-tot td{background:#fff!important;color:#475569;font-size:11.5px!important;font-style:italic}
+    #pr-repos .rp-tot td:not(:first-child){font-style:normal;font-weight:700;color:#1e293b}
+    #pr-repos .rp-c label{min-height:0}
     #pr-repos .rp-c .rp-x{display:none}
-    #pr-repos .rp-c .rp-w{display:inline;font-size:12px;letter-spacing:.04em}
+    #pr-repos .rp-c .rp-w{display:inline;font-size:12px;letter-spacing:.04em;color:#b42318;font-weight:800}
+    #pr-repos .rp-c.on{background:#fde8e6!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #pr-repos .rp-c.mv{background:#eff6ff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     #pr-repos .rp-mvt{font-size:10.5px;letter-spacing:-.02em}
     #pr-repos .rp-ar{display:none}
-    #pr-repos .rp-c.mv{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    #pr-repos .rp-table th:first-child{width:24%}
-    #pr-repos .rp-table th span{display:inline!important;font-size:11px}
-    #pr-repos .rp-c label{min-height:0}
     #pr-repos tr{break-inside:avoid}
   }
   @media print{
@@ -405,7 +412,9 @@ const ROLES = [
   {id:'adjoint', name:'Chef adjoint', plural:'Chefs adjoints', short:'A', rotates:true},
   {id:'pisteur', name:'Pisteur', plural:'Pisteurs', short:'P', rotates:true},
   {id:'stadier', name:'Stadier', plural:'Stadiers', short:'S', rotates:false},
+  {id:'renfort', name:'Pisteur renfort', plural:'Pisteurs renfort', short:'R', rotates:false, noRot:true},
 ];
+const isRenfort = a => a.role === 'renfort'; // hors roulement : PIDA, ou renfort d'un secteur à la journée
 const isDir = a => !!roleOf(a.role).noSector;
 const GAZEX = {id: 'gazex', name: 'GAZEX'}; // tirs déclenchés à distance : un seul tireur, chef des pistes ou adjoint
 const inPida = a => a.role !== 'chefpistes'; // David ne participe pas au PIDA, Alex oui
@@ -487,6 +496,11 @@ function migrate() {
       const S = db.settings;
       if (!S.tirs.some(t => t.sectorId === 'gazex')) ['Dôme','Crêtes'].forEach(n => S.tirs.push({id: uid(), name: n, sectorId: 'gazex'}));
       R.rulesV = 8; save();
+    }
+    if (R.rulesV < 9) { // 25/12 : Pierre B, pisteur renfort (PIDA ou renfort d'un secteur)
+      const S = db.settings;
+      if (!S.agents.some(a => a.name === 'Pierre B')) S.agents.push({id: uid(), name: 'Pierre B', role: 'renfort', quals: []});
+      R.rulesV = 9; save();
     }
   }
 }
@@ -968,7 +982,7 @@ function computeRotationOnce(S, season, seed = 0) {
 
   let cur = {};
   for (const a of agents) { const s = season.placement[a.id]; if (s && sectors.includes(s)) cur[a.id] = s; }
-  const unplaced = agents.filter(a => !cur[a.id] && !isDir(a));
+  const unplaced = agents.filter(a => !cur[a.id] && !isDir(a) && !isRenfort(a));
   const stints = {}, days = {}, together = {};
   agents.forEach(a => { stints[a.id] = {}; days[a.id] = {}; });
   const segs = [];
@@ -1283,7 +1297,7 @@ function pagePlanning(C) {
 
 function autoPlace() {
   const S = db.settings, P = db.season.placement, NS = S.rotation.nivoSectorId, NQ = S.rotation.nivoQualId;
-  const todo = S.agents.filter(a => !isDir(a)).filter(a => !P[a.id] || !S.sectors.some(s => s.id === P[a.id]));
+  const todo = S.agents.filter(a => !isDir(a) && !isRenfort(a)).filter(a => !P[a.id] || !S.sectors.some(s => s.id === P[a.id]));
   if (!todo.length) { toast('Tout le monde est déjà placé.'); return; }
   const count = (role, s) => S.agents.filter(a => a.role === role && P[a.id] === s).length;
   // un Nivo à Las Donnas si personne ne l'assure
@@ -1590,7 +1604,7 @@ function pagePlan(C) {
   // 1. Présents
   const unplaced = S.agents.filter(a => !rot[a.id] && !isDir(a));
   const colOf = a => isDir(a) ? (inPida(a) ? 'dir' : 'x') : (rot[a.id] || '');
-  const cols = [...(S.agents.some(a => isDir(a) && inPida(a)) ? [{id: 'dir', name: 'Adjoint chef des pistes'}] : []), ...S.sectors.map(s => ({id: s.id, name: s.name})), ...(unplaced.length ? [{id: '', name: 'Non placés'}] : [])];
+  const cols = [...(S.agents.some(a => isDir(a) && inPida(a)) ? [{id: 'dir', name: 'Adjoint chef des pistes'}] : []), ...S.sectors.map(s => ({id: s.id, name: s.name})), ...(unplaced.length ? [{id: '', name: unplaced.every(isRenfort) ? 'Renforts' : 'Renforts / non placés'}] : [])];
   h += `<div class="card noprint"><h2>1. Qui travaille ?</h2>
     <p class="hint">Cochez les présents. Le secteur proposé est celui du roulement ; changez-le si l'agent travaille ailleurs ce jour-là (les roulements ne sont pas modifiés).</p>
     <div class="seg-b" style="border:1px solid var(--line);border-radius:10px">${cols.map(c => {
@@ -2337,6 +2351,11 @@ function PT() {
     });
     P.mapV = 1; save();
   }
+  if (P.mapV < 2) { // Pierre B = ligne pointage correspondante (sans écraser un choix fait depuis)
+    const a = db.settings.agents.find(x => x.name === 'Pierre B');
+    if (a) P.people.forEach(p => { if (nameHash(normN(p.name)) === '6409eeca' && !p.agentId) p.agentId = a.id; });
+    P.mapV = 2; save();
+  }
   return P;
 }
 const mondayOf = s => addDays(s, -((new Date(D(s)).getUTCDay() + 6) % 7));
@@ -2957,20 +2976,20 @@ function pageRepos(C) {
   const saved = (P.repos || {})[wk] || {}, W = ui.rpEdit ? ui.rpDraft : saved, rot = daySectors(S, season, wk, true), admin = cloud.role !== 'viewer', nch = ui.rpEdit ? reposDiff().length + (admin ? movesDiff().length : 0) : 0;
   const mvOf = (aid, i) => { const date = days[i], M = ui.rpEdit && admin ? (ui.mvDraft || {})[date] || {} : dayMoves(date); return M[aid] || ''; };
   const secName = id => (S.sectors.find(x => x.id === id) || {}).name || '';
-  let groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '', name: 'Non placés'}];
+  let groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '__renfort', name: 'Renforts (hors roulement)'}, {id: '', name: 'Non placés'}];
   const chef = cloud.role === 'viewer';
   if (chef) { const me = myChefAgent(), sec = me && rot[me.id];
     if (!cloud.chef) return '<div class="card"><h2>Repos</h2><p>Accès pas encore installé : le service des pistes doit exécuter le fichier 7-repos-chefs-de-secteur.sql dans Supabase.</p></div>';
     if (!sec) return `<div class="card"><h2>Repos</h2><p>Votre identifiant « ${esc(cloud.user)} » ne correspond à aucun chef de secteur placé cette semaine.</p></div>`;
     groups = [...groups.filter(g => g.id === sec), ...groups.filter(g => g.id !== sec && g.id)]; ui.rpMine = sec; } // son secteur d'abord, les autres en consultation
   const blocks = groups.map(g => { const ro = chef && g.id !== ui.rpMine;
-    const list = sortAgents(S, S.agents.filter(a => !isDir(a) && (rot[a.id] || '') === g.id));
+    const list = sortAgents(S, S.agents.filter(a => !isDir(a) && (g.id === '__renfort' ? isRenfort(a) : !isRenfort(a) && (rot[a.id] || '') === g.id)));
     if (!list.length) return '';
-    const work = days.map((_, i) => S.agents.filter(a => !isDir(a) && !(W[a.id] || []).includes(i) && (mvOf(a.id, i) || rot[a.id] || '') === g.id).length);
-    return `<tr class="rp-sec${ro ? ' rp-ro' : ''}"><td colspan="8">${g.color ? `<span class="dot" style="background:${g.color}"></span>` : ''}${esc(g.name)} <span class="rp-n">${list.length} agents${ro ? ' · consultation seule' : chef ? ' · votre secteur' : ''}</span></td></tr>
+    const work = days.map((_, i) => S.agents.filter(a => !isDir(a) && !(W[a.id] || []).includes(i) && (mvOf(a.id, i) || (isRenfort(a) ? '__renfort' : rot[a.id] || '')) === g.id).length);
+    return `<tr class="rp-sec${ro ? ' rp-ro' : ''}"><td colspan="8">${g.color ? `<span class="dot" style="background:${g.color}"></span>` : ''}${esc(g.name)} <span class="rp-n">${list.length} agent${list.length > 1 ? "s" : ""}${ro ? ' · consultation seule' : chef ? ' · votre secteur' : ''}</span></td></tr>
       ${list.map(a => `<tr><td class="rp-name">${esc(a.name)}</td>${days.map((_, i) => { const on = (W[a.id] || []).includes(i), mv = on ? '' : mvOf(a.id, i);
         const chg = on !== (saved[a.id] || []).includes(i) || (admin && ui.rpEdit && mv !== (dayMoves(days[i])[a.id] || ''));
-        const sel = admin && ui.rpEdit && !on ? `<select class="rp-mv" data-rpmv="${a.id}:${i}" title="Changement de secteur ce jour-là"><option value="">${mv ? '↩ secteur habituel' : '⇄'}</option>${S.sectors.filter(x => x.id !== (rot[a.id] || '')).map(x => `<option value="${x.id}"${x.id === mv ? ' selected' : ''}>→ ${esc(x.name)}</option>`).join('')}</select>` : '';
+        const sel = admin && ui.rpEdit && !on ? `<select class="rp-mv" data-rpmv="${a.id}:${i}" title="Changement de secteur ce jour-là"><option value="">${mv ? '↩ secteur habituel' : '⇄'}</option>${S.sectors.filter(x => isRenfort(a) || x.id !== (rot[a.id] || '')).map(x => `<option value="${x.id}"${x.id === mv ? ' selected' : ''}>→ ${esc(x.name)}</option>`).join('')}</select>` : '';
         const tag = mv && !(admin && ui.rpEdit) ? `<div class="rp-mvt" style="color:${sectorColor(S, mv) || '#1d4ed8'}"><span class="rp-ar">→ </span>${esc(secName(mv))}</div>` : '';
         return `<td class="rp-c${on ? ' on' : ''}${chg ? ' chg' : ''}${mv ? ' mv' : ''}"><label><input type="checkbox" data-rp="${a.id}:${i}" ${on ? 'checked' : ''}${ro || !ui.rpEdit ? ' disabled' : ''}><span class="rp-x">${on ? '✕' : ''}</span><span class="rp-w">${on ? 'REPOS' : ''}</span></label>${tag}${sel}</td>`; }).join('')}</tr>`).join('')}
       <tr class="rp-tot"><td>Au travail</td>${work.map(n => `<td>${n}</td>`).join('')}</tr>`;
