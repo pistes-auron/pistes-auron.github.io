@@ -301,6 +301,11 @@
   .rp-c label{display:block;cursor:pointer;min-height:22px}
   .rp-c input{display:none}
   .rp-c span{font-size:18px;font-weight:800;color:#b42318}
+  .rp-c .rp-w{display:none}
+  .rp-mv{display:block;margin:2px auto 0;max-width:100%;font-size:11px;padding:0 2px;border:1px dashed #cbd5e1;border-radius:4px;background:transparent;color:#94a3b8;cursor:pointer}
+  .rp-c.mv .rp-mv{border:1px solid #93c5fd;background:#fff;color:#1d4ed8;font-weight:700;width:100%}
+  .rp-c.mv{background:#eff6ff}
+  .rp-mvt{font-size:11px;font-weight:700;line-height:1.1}
   .rp-c:hover{background:#f8fafc}
   .rp-c.on{background:#fdecea}
   .rp-tot td{font-size:12px;color:var(--muted);background:#fafafa}
@@ -311,11 +316,16 @@
     #pr-repos h2{font-size:14px;margin:0 0 4px}
     #pr-repos .rp-bar{display:none!important}
     #pr-repos .rp-table{table-layout:fixed;outline:0!important;break-inside:avoid;page-break-inside:avoid}
-    #pr-repos .rp-table th,#pr-repos .rp-table td{padding:3px 4px!important;font-size:11.5px!important;line-height:1.25;height:auto}
+    #pr-repos .rp-table th,#pr-repos .rp-table td{padding:3px 4px!important;font-size:13px!important;line-height:1.25;height:auto}
+    #pr-repos .rp-table td.rp-name{font-size:14px!important}
+    #pr-repos .rp-c .rp-x{display:none}
+    #pr-repos .rp-c .rp-w{display:inline;font-size:12px;letter-spacing:.04em}
+    #pr-repos .rp-mvt{font-size:10.5px;letter-spacing:-.02em}
+    #pr-repos .rp-ar{display:none}
+    #pr-repos .rp-c.mv{-webkit-print-color-adjust:exact;print-color-adjust:exact}
     #pr-repos .rp-table th:first-child{width:24%}
-    #pr-repos .rp-table th span{display:inline!important;font-size:9px}
+    #pr-repos .rp-table th span{display:inline!important;font-size:11px}
     #pr-repos .rp-c label{min-height:0}
-    #pr-repos .rp-c span{font-size:13px}
     #pr-repos tr{break-inside:avoid}
   }
   @media print{
@@ -698,7 +708,7 @@ async function chefLoad(quiet) {
     if (!data || !data.settings) return;
     const before = JSON.stringify(cloud.chef || null); cloud.chef = data;
     db.settings = data.settings; db.season = Object.assign({placement: {}, overrides: []}, data.season || {});
-    db.pointage = {defaults: {start: '08:30', end: '17:00', pause: 60}, people: [], weeks: {}, mapV: 1, repos: data.repos || {}};
+    db.pointage = {defaults: {start: '08:30', end: '17:00', pause: 60}, people: [], weeks: {}, mapV: 1, repos: data.repos || {}, moves: data.moves || {}};
     if (quiet && before !== JSON.stringify(data)) cloudRender(); else if (!quiet) render();
   } catch (e) { console.warn(e); cloud.chefErr = e.message || String(e); }
 }
@@ -1549,11 +1559,14 @@ function getPlan(date) {
   const s = db.season; s.plans = s.plans || {};
   return s.plans[date] || (s.plans[date] = {workers: {}, teams: [], vigies: [], dameuse: [], roles: []});
 }
-function daySectors(S, season, date) {
+function daySectors(S, season, date, noMoves) {
   const R = computeRotation(S, season);
   const seg = [...R.segments].reverse().find(s => s.start <= date) || R.segments[0];
-  return seg ? seg.assign : {};
+  const base = seg ? seg.assign : {}, mv = noMoves ? null : dayMoves(date);
+  return mv && Object.keys(mv).length ? {...base, ...mv} : base;
 }
+// Changements de secteur ponctuels (direction) : db.pointage.moves[date][agentId] = secteur
+const dayMoves = date => (((db.pointage || {}).moves || {})[date]) || {};
 function pagePlan(C) {
   const {settings: S, season} = C;
   const date = ui.planDate, plan = getPlan(date), rot = daySectors(S, season, date), W = plan.workers;
@@ -2912,8 +2925,19 @@ function reposDiff() {
     for (let i = 0; i < 7; i++) if (a.includes(i) !== b.includes(i)) out.push({aid, i, on: b.includes(i)}); });
   return out;
 }
+function movesDiff() {
+  if (!ui.mvDraft) return [];
+  const out = [];
+  for (let i = 0; i < 7; i++) { const date = addDays(ui.rpWk, i), a = dayMoves(date), b = ui.mvDraft[date] || {};
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(aid => { if ((a[aid] || '') !== (b[aid] || '')) out.push({aid, date, sec: b[aid] || ''}); }); }
+  return out;
+}
 async function reposConfirm() {
-  const ch = reposDiff(), wk = ui.rpWk;
+  const ch = reposDiff(), wk = ui.rpWk, mv = cloud.role === 'viewer' ? [] : movesDiff();
+  if (mv.length) { const P = PT(), M = P.moves = P.moves || {}, S = db.settings;
+    mv.forEach(x => { const m = M[x.date] = M[x.date] || {}; if (x.sec) m[x.aid] = x.sec; else delete m[x.aid]; if (!Object.keys(m).length) delete M[x.date];
+      const plan = (db.season.plans || {})[x.date]; if (plan && plan.workers[x.aid]) plan.workers[x.aid] = x.sec || daySectors(S, db.season, x.date)[x.aid] || plan.workers[x.aid]; }); }
+  if (!ch.length && mv.length) { ui.rpEdit = false; save(); render(); toast(`${mv.length} changement${mv.length > 1 ? 's' : ''} de secteur enregistré${mv.length > 1 ? 's' : ''}.`); return; }
   if (!ch.length) { ui.rpEdit = false; render(); toast('Aucun changement.'); return; }
   if (cloud.role === 'viewer') {
     const aids = [...new Set(ch.map(x => x.aid))]; let err = '';
@@ -2922,14 +2946,17 @@ async function reposConfirm() {
     toast(err ? 'Certains repos non enregistrés : ' + err : `${ch.length} changement${ch.length > 1 ? 's' : ''} enregistré${ch.length > 1 ? 's' : ''}.`); return;
   }
   ch.forEach(x => reposApply(wk, x.aid, x.i, x.on));
-  ui.rpEdit = false; save(); render(); toast(`${ch.length} changement${ch.length > 1 ? 's' : ''} enregistré${ch.length > 1 ? 's' : ''} (aussi dans Pointage semaine).`);
+  const n = ch.length + mv.length;
+  ui.rpEdit = false; save(); render(); toast(`${n} changement${n > 1 ? 's' : ''} enregistré${n > 1 ? 's' : ''} (aussi dans Pointage semaine).`);
 }
 function pageRepos(C) {
   const P = PT(), S = db.settings, season = db.season;
   ui.ptWeek = ui.ptWeek || mondayOf(todayISO());
   const wk = ui.ptWeek, days = [0,1,2,3,4,5,6].map(i => addDays(wk, i));
   if (ui.rpEdit && ui.rpWk !== wk) ui.rpEdit = false;
-  const saved = (P.repos || {})[wk] || {}, W = ui.rpEdit ? ui.rpDraft : saved, rot = daySectors(S, season, wk), nch = ui.rpEdit ? reposDiff().length : 0;
+  const saved = (P.repos || {})[wk] || {}, W = ui.rpEdit ? ui.rpDraft : saved, rot = daySectors(S, season, wk, true), admin = cloud.role !== 'viewer', nch = ui.rpEdit ? reposDiff().length + (admin ? movesDiff().length : 0) : 0;
+  const mvOf = (aid, i) => { const date = days[i], M = ui.rpEdit && admin ? (ui.mvDraft || {})[date] || {} : dayMoves(date); return M[aid] || ''; };
+  const secName = id => (S.sectors.find(x => x.id === id) || {}).name || '';
   let groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '', name: 'Non placés'}];
   const chef = cloud.role === 'viewer';
   if (chef) { const me = myChefAgent(), sec = me && rot[me.id];
@@ -2939,14 +2966,17 @@ function pageRepos(C) {
   const blocks = groups.map(g => { const ro = chef && g.id !== ui.rpMine;
     const list = sortAgents(S, S.agents.filter(a => !isDir(a) && (rot[a.id] || '') === g.id));
     if (!list.length) return '';
-    const cnt = days.map((_, i) => list.filter(a => (W[a.id] || []).includes(i)).length);
+    const work = days.map((_, i) => S.agents.filter(a => !isDir(a) && !(W[a.id] || []).includes(i) && (mvOf(a.id, i) || rot[a.id] || '') === g.id).length);
     return `<tr class="rp-sec${ro ? ' rp-ro' : ''}"><td colspan="8">${g.color ? `<span class="dot" style="background:${g.color}"></span>` : ''}${esc(g.name)} <span class="rp-n">${list.length} agents${ro ? ' · consultation seule' : chef ? ' · votre secteur' : ''}</span></td></tr>
-      ${list.map(a => `<tr><td class="rp-name">${esc(a.name)}</td>${days.map((_, i) => { const on = (W[a.id] || []).includes(i), chg = on !== (saved[a.id] || []).includes(i);
-        return `<td class="rp-c${on ? ' on' : ''}${chg ? ' chg' : ''}"><label><input type="checkbox" data-rp="${a.id}:${i}" ${on ? 'checked' : ''}${ro || !ui.rpEdit ? ' disabled' : ''}><span>${on ? '✕' : ''}</span></label></td>`; }).join('')}</tr>`).join('')}
-      <tr class="rp-tot"><td>Au travail</td>${cnt.map(n => `<td>${list.length - n}</td>`).join('')}</tr>`;
+      ${list.map(a => `<tr><td class="rp-name">${esc(a.name)}</td>${days.map((_, i) => { const on = (W[a.id] || []).includes(i), mv = on ? '' : mvOf(a.id, i);
+        const chg = on !== (saved[a.id] || []).includes(i) || (admin && ui.rpEdit && mv !== (dayMoves(days[i])[a.id] || ''));
+        const sel = admin && ui.rpEdit && !on ? `<select class="rp-mv" data-rpmv="${a.id}:${i}" title="Changement de secteur ce jour-là"><option value="">${mv ? '↩ secteur habituel' : '⇄'}</option>${S.sectors.filter(x => x.id !== (rot[a.id] || '')).map(x => `<option value="${x.id}"${x.id === mv ? ' selected' : ''}>→ ${esc(x.name)}</option>`).join('')}</select>` : '';
+        const tag = mv && !(admin && ui.rpEdit) ? `<div class="rp-mvt" style="color:${sectorColor(S, mv) || '#1d4ed8'}"><span class="rp-ar">→ </span>${esc(secName(mv))}</div>` : '';
+        return `<td class="rp-c${on ? ' on' : ''}${chg ? ' chg' : ''}${mv ? ' mv' : ''}"><label><input type="checkbox" data-rp="${a.id}:${i}" ${on ? 'checked' : ''}${ro || !ui.rpEdit ? ' disabled' : ''}><span class="rp-x">${on ? '✕' : ''}</span><span class="rp-w">${on ? 'REPOS' : ''}</span></label>${tag}${sel}</td>`; }).join('')}</tr>`).join('')}
+      <tr class="rp-tot"><td>Au travail</td>${work.map(n => `<td>${n}</td>`).join('')}</tr>`;
   }).join('');
   const rpBar = `<div class="row noprint rp-bar">${ui.rpEdit
-    ? `<button class="btn" data-act="rpOk">✅ Confirmer${nch ? ` (${nch} changement${nch > 1 ? 's' : ''})` : ''}</button><button class="btn sec" data-act="rpNo">Annuler</button><span class="hint" style="margin:0">Cochez ou décochez les cases, puis confirmez.</span>`
+    ? `<button class="btn" data-act="rpOk">✅ Confirmer${nch ? ` (${nch} changement${nch > 1 ? 's' : ''})` : ''}</button><button class="btn sec" data-act="rpNo">Annuler</button><span class="hint" style="margin:0">Cochez ou décochez les cases${admin ? ', choisissez un autre secteur pour un jour si besoin' : ''}, puis confirmez.</span>`
     : `<button class="btn" data-act="rpEdit">✏️ Modifier les repos</button>`}</div>`;
   return `<div class="card" id="pr-repos">
     <div class="row noprint" style="justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -2959,7 +2989,7 @@ function pageRepos(C) {
       <button class="btn" data-print="pr-repos">🖨️ Imprimer</button>
     </div>
     <h2>Repos — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(addDays(wk, 6))})</span></h2>
-    <p class="hint noprint">Cliquez sur « Modifier les repos », cochez les jours de repos, puis « Confirmer ». ${chef ? 'Vous remplissez les repos de votre secteur (en haut) ; les autres secteurs sont affichés en consultation seule. Le service des pistes voit vos repos dès la confirmation.</p>' : ''}<span${chef ? ' style="display:none"' : ''}>Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir.</span></p>
+    <p class="hint noprint">Cliquez sur « Modifier les repos », cochez les jours de repos, puis « Confirmer ». ${chef ? 'Vous remplissez les repos de votre secteur (en haut) ; les autres secteurs sont affichés en consultation seule. Le service des pistes voit vos repos dès la confirmation.</p>' : ''}<span${chef ? ' style="display:none"' : ''}>Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir. En mode modification, le petit menu « ⇄ » d'une case envoie l'agent dans un autre secteur ce jour-là seulement (le plan de tir le place alors dans ce secteur).</span></p>
     ${rpBar}
     <table class="rp-table${ui.rpEdit ? ' rp-editing' : ''}"><thead><tr><th>Agent</th>${days.map((d, i) => `<th>${PT_JOURS[i].slice(0, 3)}<br><span>${frs(d)}</span></th>`).join('')}</tr></thead><tbody>${blocks}</tbody></table>
     ${ui.rpEdit ? rpBar : ''}
@@ -2967,7 +2997,7 @@ function pageRepos(C) {
 }
 app.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
-  if (t.id === 'ptDate' && ui.rpEdit && reposDiff().length) { t.value = ui.ptWeek; toast('Confirmez ou annulez d\'abord vos modifications.'); return; }
+  if (t.id === 'ptDate' && ui.rpEdit && (reposDiff().length || movesDiff().length)) { t.value = ui.ptWeek; toast('Confirmez ou annulez d\'abord vos modifications.'); return; }
   if (t.id === 'ptDate') { if (isDate(t.value)) { ui.ptWeek = mondayOf(t.value); render(); } return; }
   if (d.pts || d.pte) {
     const [pid, i] = (d.pts || d.pte).split(':'), c = {...ptCell(ui.ptWeek, pid, +i)}; delete c.r;
@@ -2994,6 +3024,9 @@ app.addEventListener('change', e => {
     }
     ptSet(ui.ptWeek, pid, +i, c); render(); return;
   }
+  if (d.rpmv) { if (!ui.rpEdit) { render(); return; }
+    const [aid, i] = d.rpmv.split(':'), date = addDays(ui.rpWk, +i), m = ui.mvDraft[date] = ui.mvDraft[date] || {};
+    if (t.value) m[aid] = t.value; else delete m[aid]; render(); return; }
   if (d.rp) { // modifications en brouillon, enregistrées seulement avec « Confirmer »
     if (!ui.rpEdit) { render(); return; }
     const [aid, i] = d.rp.split(':'), dr = ui.rpDraft; let l = (dr[aid] || []).filter(x => x !== +i); if (t.checked) l.push(+i); dr[aid] = l.sort(); render(); return; }
@@ -3003,11 +3036,12 @@ app.addEventListener('click', e => {
   if (t.dataset.pttab) { ui.ptTab = t.dataset.pttab; render(); window.scrollTo(0, 0); return; }
   if (t.dataset.ptday !== undefined) { ui.ptDay = +t.dataset.ptday; render(); return; }
   const d = t.dataset, P = d.ptweek || d.ptrep || d.ptx || d.ptreset || d.ptadd || d.ptdel || d.ptmove ? PT() : null;
-  if (d.act === 'rpEdit') { ui.rpEdit = true; ui.rpWk = ui.ptWeek; ui.rpDraft = JSON.parse(JSON.stringify((PT().repos || {})[ui.ptWeek] || {})); render(); return; }
+  if (d.act === 'rpEdit') { ui.rpEdit = true; ui.rpWk = ui.ptWeek; ui.rpDraft = JSON.parse(JSON.stringify((PT().repos || {})[ui.ptWeek] || {}));
+    ui.mvDraft = {}; for (let i = 0; i < 7; i++) { const dt = addDays(ui.ptWeek, i); ui.mvDraft[dt] = {...dayMoves(dt)}; } render(); return; }
   if (d.act === 'rpNo') { ui.rpEdit = false; render(); toast('Modifications annulées.'); return; }
   if (d.act === 'rpOk') { reposConfirm(); return; }
   if (!P) return;
-  if (d.ptweek !== undefined && ui.rpEdit && reposDiff().length) { toast('Confirmez ou annulez d\'abord vos modifications.'); return; }
+  if (d.ptweek !== undefined && ui.rpEdit && (reposDiff().length || movesDiff().length)) { toast('Confirmez ou annulez d\'abord vos modifications.'); return; }
   if (d.ptweek !== undefined) { delete ui.ptDay; ui.ptWeek = +d.ptweek ? addDays(ui.ptWeek, +d.ptweek) : mondayOf(todayISO()); render(); return; }
   if (d.ptrep) {
     const [pid, i] = d.ptrep.split(':'), c = ptCell(ui.ptWeek, pid, +i);
