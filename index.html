@@ -2314,8 +2314,9 @@ function planCanvas(card) {
 function reposCanvas(card) {
   const F = '-apple-system, "Segoe UI", Roboto, Arial, sans-serif', W = 1400, P = 36, nameW = 300, colW = (W - 2 * P - nameW) / 7, RH = 46;
   const head = [...card.querySelectorAll('.rp-table thead th')].slice(1).map(th => [th.childNodes[0].textContent.trim(), (th.querySelector('span') || {}).textContent || '']);
-  const rows = [...card.querySelectorAll('.rp-table tbody tr')].map(tr => {
-    if (tr.classList.contains('rp-sec')) { const dot = tr.querySelector('.dot'); return {t: 'sec', name: tr.firstElementChild.childNodes[dot ? 1 : 0].textContent.trim(), n: (tr.querySelector('.rp-n') || {}).textContent || '', color: dot ? getComputedStyle(dot).backgroundColor : '#94a3b8'}; }
+  let skip = false; // chef de secteur : seulement son secteur (les secteurs en consultation sont écartés)
+  const rows = [...card.querySelectorAll('.rp-table tbody tr')].filter(tr => { if (tr.classList.contains('rp-sec')) skip = cloud.role === 'viewer' && tr.classList.contains('rp-ro'); return !skip; }).map(tr => {
+    if (tr.classList.contains('rp-sec')) { const dot = tr.querySelector('.dot'); return {t: 'sec', name: tr.firstElementChild.childNodes[dot ? 1 : 0].textContent.trim(), n: ((tr.querySelector('.rp-n') || {}).textContent || '').replace(' · votre secteur', ''), color: dot ? getComputedStyle(dot).backgroundColor : '#94a3b8'}; }
     const tds = [...tr.children];
     if (tr.classList.contains('rp-tot')) return {t: 'tot', cells: tds.slice(1).map(td => td.textContent.trim())};
     return {t: 'ag', name: tds[0].textContent.trim(), cells: tds.slice(1).map(td => td.classList.contains('on') ? {k: 'r'} : td.querySelector('.rp-mvt') ? {k: 'm', txt: td.querySelector('.rp-mvt').textContent.replace('→', '').trim(), color: getComputedStyle(td.querySelector('.rp-mvt')).color} : {k: ''})};
