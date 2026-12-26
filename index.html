@@ -626,8 +626,8 @@ async function cloudAfterLogin(user) {
     cloud.role = prof && ['club', 'viewer'].includes(prof.role) ? prof.role : 'staff';
   } catch (e) { cloud.role = 'staff'; }
   if (cloud.role === 'viewer') { // chef de secteur : planning des stades, en lecture seule
-    ui.page = 'repos'; cloudStatus('ok');
-    await clubsLoad(true); await chefLoad(); render(); return;
+    ui.page = planOnly() ? 'clubs' : 'repos'; cloudStatus('ok');
+    await clubsLoad(true); if (!planOnly()) await chefLoad(); render(); return;
   }
   if (cloud.role === 'club') { // compte d'un club : uniquement les réservations
     ui.page = 'clubs'; cloudStatus('ok');
@@ -726,7 +726,7 @@ document.getElementById('btnCloud').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cloudPull(); });
 window.addEventListener('focus', () => cloudPull());
 window.addEventListener('online', () => { cloudPull(); scheduleCloud(); });
-setInterval(() => { if (document.visibilityState === 'visible') { cloudPull(); clubsLoad(false, true); if (cloud.role === 'viewer' && ui.page === 'repos' && !isTyping()) chefLoad(true); } }, 15000);
+setInterval(() => { if (document.visibilityState === 'visible') { cloudPull(); clubsLoad(false, true); if (cloud.role === 'viewer' && !planOnly() && ui.page === 'repos' && !isTyping()) chefLoad(true); } }, 15000);
 // Chef de secteur : agents, secteurs, roulement et repos (rien d'autre), lus via chef_view() ; repos enregistrés via set_repos()
 async function chefLoad(quiet) {
   try {
@@ -738,6 +738,8 @@ async function chefLoad(quiet) {
     if (quiet && before !== JSON.stringify(data)) cloudRender(); else if (!quiet) render();
   } catch (e) { console.warn(e); cloud.chefErr = e.message || String(e); }
 }
+const PLAN_ONLY = ['greg', 'coach']; // comptes « planning des stades » seulement (pas de repos)
+const planOnly = () => cloud.role === 'viewer' && PLAN_ONLY.includes(cloud.user);
 const myChefAgent = () => (db.settings.agents || []).find(a => normN(a.name) === normN(cloud.user));
 
 /* ============================================================
@@ -1188,10 +1190,10 @@ function render() {
   document.getElementById('seasonLabel').textContent = C.season.name;
   const isClub = cloud.role === 'club', isViewer = cloud.role === 'viewer';
   if (isClub) ui.page = 'clubs';
-  if (isViewer && ui.page !== 'repos') ui.page = 'clubs';
+  if (isViewer && (ui.page !== 'repos' || planOnly())) ui.page = 'clubs';
   if (cloud.role === 'staff' && !C.readonly && db.pointage && syncReposPointage()) save();
   const nPend = isClub || isViewer ? 0 : cloud.resas.filter(r => r.status === 'pending').length;
-  if (isViewer) document.getElementById('nav').innerHTML = [['repos', 'REPOS'], ['clubs', 'PLANNING STADES']].map(([id, l]) => `<button class="${ui.page === id ? 'active' : ''}" data-page="${id}">${l}</button>`).join('');
+  if (isViewer) document.getElementById('nav').innerHTML = (planOnly() ? [['clubs', 'PLANNING STADES']] : [['repos', 'REPOS'], ['clubs', 'PLANNING STADES']]).map(([id, l]) => `<button class="${ui.page === id ? 'active' : ''}" data-page="${id}">${l}</button>`).join('');
   else document.getElementById('nav').innerHTML = PAGES
     .filter(p => isClub ? p.id === 'clubs' : isViewer ? p.id === 'clubs' : C.readonly ? ['planning','pida','exercices'].includes(p.id) : !p.archiveOnly)
     .map(p => `<button class="${ui.page === p.id ? 'active' : ''}" data-page="${p.id}">${p.label}${p.id === 'clubs' && nPend ? ` <span class="nbadge">${nPend}</span>` : ''}</button>`).join('');
