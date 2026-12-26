@@ -499,8 +499,20 @@ function migrate() {
     }
     if (R.rulesV < 9) { // 25/12 : Pierre B, pisteur renfort (PIDA ou renfort d'un secteur)
       const S = db.settings;
-      if (!S.agents.some(a => a.name === 'Pierre B')) S.agents.push({id: uid(), name: 'Pierre B', role: 'renfort', quals: []});
+      if (!S.agents.some(a => a.name === 'Pierre B')) S.agents.push({id: 'pierreb', name: 'Pierre B', role: 'renfort', quals: []});
       R.rulesV = 9; save();
+    }
+    { // 26/12 : Pierre B ajouté en double par plusieurs appareils → on n'en garde qu'un, références recollées
+      const S = db.settings, dup = S.agents.filter(a => a.name === 'Pierre B');
+      if (dup.length > 1) {
+        const keep = dup.find(a => a.id === 'pierreb') || dup.find(a => (a.quals || []).length) || dup[0], drop = dup.filter(a => a !== keep).map(a => a.id);
+        keep.quals = [...new Set(dup.flatMap(a => a.quals || []))];
+        S.agents = S.agents.filter(a => a === keep || !drop.includes(a.id));
+        let j = JSON.stringify({season: db.season, pointage: db.pointage, archives: db.archives});
+        drop.forEach(id => { j = j.split(`"${id}"`).join(`"${keep.id}"`); });
+        const o = JSON.parse(j); db.season = o.season; if (o.pointage) db.pointage = o.pointage; db.archives = o.archives;
+        save();
+      }
     }
   }
 }
@@ -2976,7 +2988,7 @@ function pageRepos(C) {
   const saved = (P.repos || {})[wk] || {}, W = ui.rpEdit ? ui.rpDraft : saved, rot = daySectors(S, season, wk, true), admin = cloud.role !== 'viewer', nch = ui.rpEdit ? reposDiff().length + (admin ? movesDiff().length : 0) : 0;
   const mvOf = (aid, i) => { const date = days[i], M = ui.rpEdit && admin ? (ui.mvDraft || {})[date] || {} : dayMoves(date); return M[aid] || ''; };
   const secName = id => (S.sectors.find(x => x.id === id) || {}).name || '';
-  let groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '__renfort', name: 'Renforts (hors roulement)'}, {id: '', name: 'Non placés'}];
+  let groups = [...S.sectors.map(s => ({id: s.id, name: s.name, color: sectorColor(S, s.id)})), {id: '__renfort', name: 'Saint Dalmas'}, {id: '', name: 'Non placés'}];
   const chef = cloud.role === 'viewer';
   if (chef) { const me = myChefAgent(), sec = me && rot[me.id];
     if (!cloud.chef) return '<div class="card"><h2>Repos</h2><p>Accès pas encore installé : le service des pistes doit exécuter le fichier 7-repos-chefs-de-secteur.sql dans Supabase.</p></div>';
