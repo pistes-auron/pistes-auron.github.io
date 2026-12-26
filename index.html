@@ -2310,6 +2310,76 @@ function planCanvas(card) {
   draw(true);
   return cv;
 }
+// Image des repos de la semaine (lue dans le tableau affiché), pour WhatsApp
+function reposCanvas(card) {
+  const F = '-apple-system, "Segoe UI", Roboto, Arial, sans-serif', W = 1400, P = 36, nameW = 300, colW = (W - 2 * P - nameW) / 7, RH = 46;
+  const head = [...card.querySelectorAll('.rp-table thead th')].slice(1).map(th => [th.childNodes[0].textContent.trim(), (th.querySelector('span') || {}).textContent || '']);
+  const rows = [...card.querySelectorAll('.rp-table tbody tr')].map(tr => {
+    if (tr.classList.contains('rp-sec')) { const dot = tr.querySelector('.dot'); return {t: 'sec', name: tr.firstElementChild.childNodes[dot ? 1 : 0].textContent.trim(), n: (tr.querySelector('.rp-n') || {}).textContent || '', color: dot ? getComputedStyle(dot).backgroundColor : '#94a3b8'}; }
+    const tds = [...tr.children];
+    if (tr.classList.contains('rp-tot')) return {t: 'tot', cells: tds.slice(1).map(td => td.textContent.trim())};
+    return {t: 'ag', name: tds[0].textContent.trim(), cells: tds.slice(1).map(td => td.classList.contains('on') ? {k: 'r'} : td.querySelector('.rp-mvt') ? {k: 'm', txt: td.querySelector('.rp-mvt').textContent.replace('→', '').trim(), color: getComputedStyle(td.querySelector('.rp-mvt')).color} : {k: ''})};
+  });
+  const title = card.querySelector('h2').textContent.replace(/\s+/g, ' ').trim();
+  const cv = document.createElement('canvas'), c = cv.getContext('2d');
+  const H = 150 + 70 + rows.reduce((h, r) => h + (r.t === 'sec' ? 52 : r.t === 'tot' ? 38 : RH), 0) + 30;
+  cv.width = W; cv.height = H;
+  c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#163a5f'; c.fillRect(0, 0, W, 120); c.fillStyle = '#f5c400'; c.fillRect(0, 120, W, 6);
+  c.fillStyle = '#cbd5e1'; c.font = '600 22px ' + F; c.fillText('SERVICE DES PISTES AURON', P, 46);
+  c.fillStyle = '#fff'; c.font = '700 34px ' + F; c.fillText(title, P, 96);
+  let y = 150; const x0 = P + nameW, line = (x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+  c.fillStyle = '#e2e8f0'; c.fillRect(P, y, W - 2 * P, 70);
+  c.textAlign = 'center';
+  head.forEach(([d, dt], i) => { const cx = x0 + colW * i + colW / 2; c.fillStyle = '#1e293b'; c.font = '700 24px ' + F; c.fillText(d, cx, y + 32); c.fillStyle = '#475569'; c.font = '20px ' + F; c.fillText(dt, cx, y + 58); });
+  c.textAlign = 'left'; c.fillStyle = '#1e293b'; c.font = '700 22px ' + F; c.fillText('AGENT', P + 12, y + 44);
+  const top = y; y += 70;
+  c.strokeStyle = '#94a3b8'; c.lineWidth = 1.5;
+  for (const r of rows) {
+    if (r.t === 'sec') {
+      c.fillStyle = '#f1f5f9'; c.fillRect(P, y, W - 2 * P, 52);
+      c.fillStyle = r.color; c.beginPath(); c.arc(P + 22, y + 26, 10, 0, 7); c.fill();
+      c.fillStyle = '#0f172a'; c.font = '700 27px ' + F; c.fillText(r.name, P + 42, y + 36);
+      const w = c.measureText(r.name).width; c.fillStyle = '#64748b'; c.font = '20px ' + F; c.fillText(r.n, P + 56 + w, y + 36);
+      line(P, y, W - P, y); y += 52; line(P, y, W - P, y); continue;
+    }
+    const h = r.t === 'tot' ? 38 : RH;
+    c.fillStyle = r.t === 'tot' ? '#475569' : '#0f172a'; c.font = (r.t === 'tot' ? 'italic 20px ' : '600 26px ') + F;
+    c.fillText(r.t === 'tot' ? 'Au travail' : r.name, P + 12, y + h / 2 + 9);
+    r.cells.forEach((cell, i) => {
+      const cx = x0 + colW * i;
+      c.textAlign = 'center';
+      if (r.t === 'tot') { c.fillStyle = '#1e293b'; c.font = '700 21px ' + F; c.fillText(cell, cx + colW / 2, y + h / 2 + 8); }
+      else if (cell.k === 'r') { c.fillStyle = '#fde8e6'; c.fillRect(cx, y, colW, h); c.fillStyle = '#b42318'; c.font = '800 21px ' + F; c.fillText('REPOS', cx + colW / 2, y + h / 2 + 8); }
+      else if (cell.k === 'm') { c.fillStyle = '#eff6ff'; c.fillRect(cx, y, colW, h); c.fillStyle = cell.color || '#1d4ed8'; c.font = '700 18px ' + F; c.fillText(cell.txt, cx + colW / 2, y + h / 2 + 7, colW - 8); }
+      c.textAlign = 'left';
+    });
+    for (let i = 0; i <= 7; i++) line(x0 + colW * i, y, x0 + colW * i, y + h);
+    line(P, y + h, W - P, y + h); y += h;
+  }
+  for (let i = 0; i <= 7; i++) line(x0 + colW * i, top, x0 + colW * i, top + 70);
+  line(W - P, top, W - P, y);
+  line(P, top, P, y); line(P, top, W - P, top);
+  return cv;
+}
+async function shareCanvas(cv, name, title) {
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  const file = new File([blob], name, {type: 'image/png'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) {
+    try { await navigator.share({files: [file], title}); }
+    catch (e) { if (e.name !== 'AbortError') toast('Partage impossible : ' + e.message); }
+    return;
+  }
+  try {
+    await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
+    toast('Image copiée : dans WhatsApp, ouvrez le groupe puis faites Ctrl+V.');
+  } catch (e) { toast('Le partage n\'est pas disponible avec ce navigateur. Utilisez Edge ou Chrome.'); }
+}
+async function shareReposImage() {
+  const card = document.getElementById('pr-repos'); if (!card || !card.querySelector('.rp-table')) return;
+  if (ui.rpEdit) { toast('Confirmez ou annulez d\'abord vos modifications.'); return; }
+  await shareCanvas(reposCanvas(card), `Repos semaine ${isoWeek(ui.ptWeek)}.png`, card.querySelector('h2').textContent.trim());
+}
 async function sharePlanImage() {
   const card = document.getElementById('pr-plan');
   if (!card || !card.querySelector('.seg')) { toast('Le plan de tir est vide.'); return; }
@@ -3017,7 +3087,7 @@ function pageRepos(C) {
         <button class="btn sec" data-ptweek="7" title="Semaine suivante">▶</button>
         <button class="btn sec" data-ptweek="0">Cette semaine</button>
       </div>
-      <button class="btn" data-print="pr-repos">🖨️ Imprimer</button>
+      <span class="row" style="gap:8px"><button class="btn sec" data-act="shareRepos" title="Créer une image du tableau et l'envoyer (WhatsApp…)">📤 Partager en image</button><button class="btn" data-print="pr-repos">🖨️ Imprimer</button></span>
     </div>
     <h2>Repos — semaine ${isoWeek(wk)} <span style="font-weight:400;font-size:15px">(du ${frs(wk)} au ${fr(addDays(wk, 6))})</span></h2>
     <p class="hint noprint">Cliquez sur « Modifier les repos », cochez les jours de repos, puis « Confirmer ». ${chef ? 'Vous remplissez les repos de votre secteur (en haut) ; les autres secteurs sont affichés en consultation seule. Le service des pistes voit vos repos dès la confirmation.</p>' : ''}<span${chef ? ' style="display:none"' : ''}>Les secteurs sont ceux du roulement de la semaine. Une croix met aussi REPOS dans Pointage semaine, et l'agent n'est plus coché dans « Qui travaille ? » du plan de tir. En mode modification, le petit menu « ⇄ » d'une case envoie l'agent dans un autre secteur ce jour-là seulement (le plan de tir le place alors dans ce secteur).</span></p>
@@ -3067,6 +3137,7 @@ app.addEventListener('click', e => {
   if (t.dataset.pttab) { ui.ptTab = t.dataset.pttab; render(); window.scrollTo(0, 0); return; }
   if (t.dataset.ptday !== undefined) { ui.ptDay = +t.dataset.ptday; render(); return; }
   const d = t.dataset, P = d.ptweek || d.ptrep || d.ptx || d.ptreset || d.ptadd || d.ptdel || d.ptmove ? PT() : null;
+  if (d.act === 'shareRepos') { shareReposImage(); return; }
   if (d.act === 'rpEdit') { ui.rpEdit = true; ui.rpWk = ui.ptWeek; ui.rpDraft = JSON.parse(JSON.stringify((PT().repos || {})[ui.ptWeek] || {}));
     ui.mvDraft = {}; for (let i = 0; i < 7; i++) { const dt = addDays(ui.ptWeek, i); ui.mvDraft[dt] = {...dayMoves(dt)}; } render(); return; }
   if (d.act === 'rpNo') { ui.rpEdit = false; render(); toast('Modifications annulées.'); return; }
