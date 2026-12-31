@@ -1456,7 +1456,7 @@ function liveTeams(S, season, date) {
     return {label: t ? t.name : custom + ' (exceptionnel)', base, numbers: t ? tirNumbers(t) : []};
   };
   if (plan) plan.teams.filter(teamHasTirs).forEach(t => {
-    const n = plan.teams.filter(x => x.sectorId === t.sectorId).indexOf(t) + 1;
+    const n = teamNo(S, plan, t);
     teams.push({sectorId: t.sectorId, title: 'Équipe ' + n, artificierId: t.artificierId, aideId: t.aideId,
       items: [...S.tirs.filter(x => x.sectorId === t.sectorId && t.tirIds.includes(x.id)).map(x => item(t.sectorId, x.id)), ...teamExtras(t).map(c => item(t.sectorId, '', c))]});
   });
@@ -1587,6 +1587,12 @@ function getPlan(date) {
   const s = db.season; s.plans = s.plans || {};
   return s.plans[date] || (s.plans[date] = {workers: {}, teams: [], vigies: [], dameuse: [], roles: []});
 }
+// Numéro d'équipe unique sur tout le domaine (31/12, Antoine) : secteurs dans l'ordre, puis GAZEX
+function teamNo(S, plan, t) {
+  const order = [...S.sectors.map(x => x.id), GAZEX.id], rk = id => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+  const list = plan.teams.map((x, i) => [x, i]).sort((a, b) => rk(a[0].sectorId) - rk(b[0].sectorId) || a[1] - b[1]).map(a => a[0]);
+  return list.indexOf(t) + 1;
+}
 function daySectors(S, season, date, noMoves) {
   const R = computeRotation(S, season);
   const seg = [...R.segments].reverse().find(s => s.start <= date) || R.segments[0];
@@ -1649,7 +1655,7 @@ function pagePlan(C) {
           const okArt = a => isArtif(S, a) && req.every(q => hasQ(a, q));
           const art = S.agents.find(a => a.id === t.artificierId), bad = art && !okArt(art);
           return `<div style="background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px">
-            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">Équipe ${i + 1}</b><button class="x" data-delteam="${t.id}" title="Supprimer l'équipe">✕</button></div>
+            <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">Équipe ${teamNo(S, plan, t)}</b><button class="x" data-delteam="${t.id}" title="Supprimer l'équipe">✕</button></div>
             <div class="checks" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${tirs.map(x => `<label><input type="checkbox" data-tt="${t.id}:${x.id}" ${t.tirIds.includes(x.id) ? 'checked' : ''}>${esc(x.name)}${x.requiredQual ? ` <span class="badge">${esc(nameOf(S, 'quals', x.requiredQual))}</span>` : ''}</label>`).join('') || '<span class="empty">Aucun tir dans ce secteur.</span>'}</div>
             <div class="row" style="margin-bottom:8px"><label class="f">Tir exceptionnel (hors liste)<input data-tx="${t.id}" value="${esc(t.extra || '')}" placeholder="Nom du tir" style="width:240px"></label></div>
             <div class="row"><label class="f">Artificier<select data-ta="${t.id}">${wOptions(t.artificierId, a => okArt(a) || a.id === t.artificierId)}</select></label>
@@ -1697,7 +1703,7 @@ function pagePlan(C) {
         <div style="padding:8px 12px">
         ${teams.length ? `<table style="table-layout:fixed;width:100%"><thead><tr><th style="width:15%">Équipe</th><th style="width:41%">Tirs</th><th style="width:22%">Artificier</th><th style="width:22%">Aide</th></tr></thead><tbody>
           ${teams.map(t => {
-            const n = plan.teams.filter(x => x.sectorId === sec.id).indexOf(t) + 1;
+            const n = teamNo(S, plan, t);
             const names = S.tirs.filter(x => x.sectorId === sec.id && t.tirIds.includes(x.id)).map(x => esc(x.name))
               .concat(teamExtras(t).map(e => esc(e) + ' (exceptionnel)'));
             return `<tr style="vertical-align:top"><td><b>Équipe ${n}</b></td><td>${names.join('<br>')}</td><td><b>${esc(agentName(S, t.artificierId))}</b></td><td>${esc(agentName(S, t.aideId))}</td></tr>`;
