@@ -2542,6 +2542,7 @@ function CL() {
 const BLOCK = {id: '__block', name: 'Bloqué', color: '#475569'};
 const isBlock = r => r.clubId === BLOCK.id;
 const clubOf = id => id === BLOCK.id ? BLOCK : CL().clubs.find(c => c.id === id) || {name: '?', color: '#64748b'};
+const CLUB_MAX_DAYS = 5; // 31/12 : un club réserve au plus à J+5 (l'équipe n'est pas limitée)
 const clRiders = r => r.riders ? ` · 👥 ${+r.riders} coureur${r.riders > 1 ? 's' : ''}` : '';
 const clHours = r => r.start === '00:00' && r.end === '23:59' ? 'Toute la journée' : `${esc(r.start)}–${esc(r.end)}`;
 const clCls = r => isBlock(r) ? ' blk' : r.status === 'pending' ? ' pend' : '';
@@ -2756,13 +2757,13 @@ function pageClubs(C) {
       <div class="cl-form">
         ${isClub ? '' : `<label class="f cl-w">Club<select id="clClub">${selectList(K.clubs, f.clubId || '', '— choisir —')}</select></label>`}
         <label class="f cl-w">Stade<select id="clStade">${selectList(K.stades, f.stadeId || '', '— choisir —')}</select></label>
-        <label class="f cl-w">Jour<input type="date" id="clDay" value="${esc(f.date)}"${isClub ? ` min="${todayISO()}"` : ''}></label>
+        <label class="f cl-w">Jour<input type="date" id="clDay" value="${esc(isClub && f.date > addDays(todayISO(), CLUB_MAX_DAYS) ? todayISO() : f.date)}"${isClub ? ` min="${todayISO()}" max="${addDays(todayISO(), CLUB_MAX_DAYS)}"` : ''}></label>
         <label class="f">De<input type="time" step="300" id="clStart" value="${esc(f.start)}"></label>
         <label class="f">À<input type="time" step="300" id="clEnd" value="${esc(f.end)}"></label>
         <div class="cl-busy cl-full" id="clBusy">${clBusyHtml(f.stadeId, f.date)}</div>
         <label class="f cl-w">Nombre de coureurs<input type="number" id="clRiders" min="1" max="500" inputmode="numeric" value="${esc(f.riders || '')}" placeholder="ex. 12"></label>
         <label class="f cl-full">Remarque (facultatif)<input id="clNote" placeholder="ex. slalom U14"></label>
-        <label class="f cl-full">Répéter chaque semaine jusqu'au (facultatif)<input type="date" id="clUntil"></label>
+        ${isClub ? `<p class="hint cl-full" style="margin:0">Réservation possible jusqu'au ${frLong(addDays(todayISO(), CLUB_MAX_DAYS))} (J+${CLUB_MAX_DAYS}).</p>` : `<label class="f cl-full">Répéter chaque semaine jusqu'au (facultatif)<input type="date" id="clUntil"></label>`}
         <button class="btn cl-send cl-full" data-act="clAdd">${isClub ? 'Envoyer la demande' : 'Ajouter'}</button>
       </div>${isClub ? '' : '<p class="hint" style="margin-top:6px">Une réservation ajoutée ici est validée directement.</p>'}</div>`;
     if (!isClub) { const b = ui.clBlk || (ui.clBlk = {all: true});
@@ -2866,8 +2867,9 @@ app.addEventListener('click', e => {
     if (tmin(r.end) <= tmin(r.start)) { toast("L'heure de fin doit être après l'heure de début."); return; }
     if (!(r.riders > 0)) { toast('Indiquez le nombre de coureurs.'); return; }
     if (isClub && r.date < todayISO()) { toast('Ce jour est déjà passé.'); return; }
+    if (isClub && r.date > addDays(todayISO(), CLUB_MAX_DAYS)) { toast(`Réservation possible au plus tard le ${frLong(addDays(todayISO(), CLUB_MAX_DAYS))} (J+${CLUB_MAX_DAYS}).`); return; }
     const blk = d0 => resaClash({...r, id: '', date: d0}, cloud.resas).find(isBlock);
-    const until = v('clUntil'), dates = [r.date];
+    const until = isClub ? '' : v('clUntil'), dates = [r.date];
     if (isDate(until) && until > r.date) { let x = addDays(r.date, 7); while (x <= until && dates.length < 30) { dates.push(x); x = addDays(x, 7); } }
     const bl = dates.map(blk).filter(Boolean);
     if (bl.length) { const b0 = bl[0], msg = `Créneau bloqué par le service des pistes le ${fr(b0.date)} (${clHours(b0)}${b0.note ? ', ' + esc(b0.note) : ''}).`;
