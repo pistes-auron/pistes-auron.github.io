@@ -306,6 +306,8 @@
   .rp-c.mv .rp-mv{border:1px solid #93c5fd;background:#fff;color:#1d4ed8;font-weight:700;width:100%}
   .rp-c.mv{background:#eff6ff}
   .rp-mvt{font-size:11px;font-weight:700;line-height:1.1}
+  .rp-act{color:#7c3aed;font-size:14px}.rp-act .rp-lg{display:none}
+  .rp-c .rp-mvt span{font-size:inherit;color:inherit;font-weight:inherit}
   .rp-c:hover{background:#f8fafc}
   .rp-c.on{background:#fdecea}
   .rp-tot td{font-size:12px;color:var(--muted);background:#fafafa}
@@ -333,6 +335,7 @@
     #pr-repos .rp-c.mv{background:#eff6ff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     #pr-repos .rp-mvt{font-size:10.5px;letter-spacing:-.02em}
     #pr-repos .rp-ar{display:none}
+    #pr-repos .rp-act{font-size:10.5px!important}#pr-repos .rp-act .rp-sh{display:none}#pr-repos .rp-act .rp-lg{display:inline}
     #pr-repos tr{break-inside:avoid}
   }
   @media print{
@@ -1596,10 +1599,11 @@ function teamNo(S, plan, t) {
 function daySectors(S, season, date, noMoves) {
   const R = computeRotation(S, season);
   const seg = [...R.segments].reverse().find(s => s.start <= date) || R.segments[0];
-  const base = seg ? seg.assign : {}, mv = noMoves ? null : dayMoves(date);
+  const base = seg ? seg.assign : {}, mv = noMoves ? null : Object.fromEntries(Object.entries(dayMoves(date)).filter(([, v]) => !ACTS[v]));
   return mv && Object.keys(mv).length ? {...base, ...mv} : base;
 }
 // Changements de secteur ponctuels (direction) : db.pointage.moves[date][agentId] = secteur
+const ACTS = {'@EC': ['EC', 'Entraînement chien']}; // activités à la journée (case Repos) : court à l'écran, en toutes lettres à l'impression
 const dayMoves = date => (((db.pointage || {}).moves || {})[date]) || {};
 function pagePlan(C) {
   const {settings: S, season} = C;
@@ -2327,7 +2331,7 @@ function reposCanvas(card) {
     if (tr.classList.contains('rp-sec')) { const dot = tr.querySelector('.dot'); return {t: 'sec', name: tr.firstElementChild.childNodes[dot ? 1 : 0].textContent.trim(), n: ((tr.querySelector('.rp-n') || {}).textContent || '').replace(' · votre secteur', ''), color: dot ? getComputedStyle(dot).backgroundColor : '#94a3b8'}; }
     const tds = [...tr.children];
     if (tr.classList.contains('rp-tot')) return {t: 'tot', cells: tds.slice(1).map(td => td.textContent.trim())};
-    return {t: 'ag', name: tds[0].textContent.trim(), cells: tds.slice(1).map(td => td.classList.contains('on') ? {k: 'r'} : td.querySelector('.rp-mvt') ? {k: 'm', txt: td.querySelector('.rp-mvt').textContent.replace('→', '').trim(), color: getComputedStyle(td.querySelector('.rp-mvt')).color} : {k: ''})};
+    return {t: 'ag', name: tds[0].textContent.trim(), cells: tds.slice(1).map(td => td.classList.contains('on') ? {k: 'r'} : td.querySelector('.rp-mvt') ? {k: 'm', txt: (td.querySelector('.rp-lg') || td.querySelector('.rp-mvt')).textContent.replace('→', '').trim(), color: getComputedStyle(td.querySelector('.rp-mvt')).color} : {k: ''})};
   });
   const title = card.querySelector('h2').textContent.replace(/\s+/g, ' ').trim();
   const cv = document.createElement('canvas'), c = cv.getContext('2d');
@@ -2441,6 +2445,11 @@ function PT() {
       const a = M[k] && db.settings.agents.find(x => x.name === M[k]); p.agentId = a ? a.id : '';
     });
     P.mapV = 1; save();
+  }
+  if (!P.ecSeed) { // 01/01/2027, demande d'Antoine : Laura en entraînement chien les 14 et 21/01
+    const la = db.settings.agents.find(a => a.name === 'Laura');
+    if (la) { const M = P.moves = P.moves || {}; ['2027-01-14', '2027-01-21'].forEach(d => { (M[d] = M[d] || {})[la.id] = '@EC'; }); }
+    P.ecSeed = 1; save();
   }
   if (P.mapV < 2) { // Pierre B = ligne pointage correspondante (sans écraser un choix fait depuis)
     const a = db.settings.agents.find(x => x.name === 'Pierre B');
@@ -3055,7 +3064,7 @@ async function reposConfirm() {
   const ch = reposDiff(), wk = ui.rpWk, mv = cloud.role === 'viewer' ? [] : movesDiff();
   if (mv.length) { const P = PT(), M = P.moves = P.moves || {}, S = db.settings;
     mv.forEach(x => { const m = M[x.date] = M[x.date] || {}; if (x.sec) m[x.aid] = x.sec; else delete m[x.aid]; if (!Object.keys(m).length) delete M[x.date];
-      const plan = (db.season.plans || {})[x.date]; if (plan && plan.workers[x.aid]) plan.workers[x.aid] = x.sec || daySectors(S, db.season, x.date)[x.aid] || plan.workers[x.aid]; }); }
+      const plan = (db.season.plans || {})[x.date]; if (plan && plan.workers[x.aid]) { if (ACTS[x.sec]) delete plan.workers[x.aid]; else plan.workers[x.aid] = x.sec || daySectors(S, db.season, x.date)[x.aid] || plan.workers[x.aid]; } }); }
   if (!ch.length && mv.length) { ui.rpEdit = false; save(); render(); toast(`${mv.length} changement${mv.length > 1 ? 's' : ''} de secteur enregistré${mv.length > 1 ? 's' : ''}.`); return; }
   if (!ch.length) { ui.rpEdit = false; render(); toast('Aucun changement.'); return; }
   if (cloud.role === 'viewer') {
@@ -3089,8 +3098,8 @@ function pageRepos(C) {
     return `<tr class="rp-sec${ro ? ' rp-ro' : ''}"><td colspan="8">${g.color ? `<span class="dot" style="background:${g.color}"></span>` : ''}${esc(g.name)} <span class="rp-n">${list.length} agent${list.length > 1 ? "s" : ""}${ro ? ' · consultation seule' : chef ? ' · votre secteur' : ''}</span></td></tr>
       ${list.map(a => `<tr><td class="rp-name">${esc(a.name)}</td>${days.map((_, i) => { const on = (W[a.id] || []).includes(i), mv = on ? '' : mvOf(a.id, i);
         const chg = on !== (saved[a.id] || []).includes(i) || (admin && ui.rpEdit && mv !== (dayMoves(days[i])[a.id] || ''));
-        const sel = admin && ui.rpEdit && !on ? `<select class="rp-mv" data-rpmv="${a.id}:${i}" title="Changement de secteur ce jour-là"><option value="">${mv ? '↩ secteur habituel' : '⇄'}</option>${S.sectors.filter(x => isRenfort(a) || x.id !== (rot[a.id] || '')).map(x => `<option value="${x.id}"${x.id === mv ? ' selected' : ''}>→ ${esc(x.name)}</option>`).join('')}</select>` : '';
-        const tag = mv && !(admin && ui.rpEdit) ? `<div class="rp-mvt" style="color:${sectorColor(S, mv) || '#1d4ed8'}"><span class="rp-ar">→ </span>${esc(secName(mv))}</div>` : '';
+        const sel = admin && ui.rpEdit && !on ? `<select class="rp-mv" data-rpmv="${a.id}:${i}" title="Changement de secteur ce jour-là"><option value="">${mv ? '↩ secteur habituel' : '⇄'}</option>${S.sectors.filter(x => isRenfort(a) || x.id !== (rot[a.id] || '')).map(x => `<option value="${x.id}"${x.id === mv ? ' selected' : ''}>→ ${esc(x.name)}</option>`).join('')}${Object.entries(ACTS).map(([k, [c, l]]) => `<option value="${k}"${k === mv ? ' selected' : ''}>${c} — ${l}</option>`).join('')}</select>` : '';
+        const tag = mv && !(admin && ui.rpEdit) ? (ACTS[mv] ? `<div class="rp-mvt rp-act" title="${ACTS[mv][1]}"><span class="rp-sh">${ACTS[mv][0]}</span><span class="rp-lg">${ACTS[mv][1]}</span></div>` : `<div class="rp-mvt" style="color:${sectorColor(S, mv) || '#1d4ed8'}"><span class="rp-ar">→ </span>${esc(secName(mv))}</div>`) : '';
         return `<td class="rp-c${on ? ' on' : ''}${chg ? ' chg' : ''}${mv ? ' mv' : ''}"><label><input type="checkbox" data-rp="${a.id}:${i}" ${on ? 'checked' : ''}${ro || !ui.rpEdit ? ' disabled' : ''}><span class="rp-x">${on ? '✕' : ''}</span><span class="rp-w">${on ? 'REPOS' : ''}</span></label>${tag}${sel}</td>`; }).join('')}</tr>`).join('')}
       <tr class="rp-tot"><td>Au travail</td>${work.map(n => `<td>${n}</td>`).join('')}</tr>`;
   }).join('');
