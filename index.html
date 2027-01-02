@@ -2463,6 +2463,11 @@ function PT() {
     if (la) { const M = P.moves = P.moves || {}; ['2027-01-14', '2027-01-21'].forEach(d => { (M[d] = M[d] || {})[la.id] = '@EC'; }); }
     P.ecSeed = 1; save();
   }
+  if (!P.ecSeed2) { // 02/01/2027, demande d'Antoine : Yves aussi en entraînement chien les 14 et 21/01
+    const yv = db.settings.agents.find(a => a.name === 'Yves');
+    if (yv) { const M = P.moves = P.moves || {}; ['2027-01-14', '2027-01-21'].forEach(d => { (M[d] = M[d] || {})[yv.id] = '@EC'; }); }
+    P.ecSeed2 = 1; save();
+  }
   if (P.mapV < 2) { // Pierre B = ligne pointage correspondante (sans écraser un choix fait depuis)
     const a = db.settings.agents.find(x => x.name === 'Pierre B');
     if (a) P.people.forEach(p => { if (nameHash(normN(p.name)) === '6409eeca' && !p.agentId) p.agentId = a.id; });
