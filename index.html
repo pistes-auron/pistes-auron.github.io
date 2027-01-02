@@ -1670,7 +1670,8 @@ function pagePlan(C) {
             <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:13px">Équipe ${teamNo(S, plan, t)}</b><button class="x" data-delteam="${t.id}" title="Supprimer l'équipe">✕</button></div>
             <div class="checks" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${tirs.map(x => `<label><input type="checkbox" data-tt="${t.id}:${x.id}" ${t.tirIds.includes(x.id) ? 'checked' : ''}>${esc(x.name)}${x.requiredQual ? ` <span class="badge">${esc(nameOf(S, 'quals', x.requiredQual))}</span>` : ''}</label>`).join('') || '<span class="empty">Aucun tir dans ce secteur.</span>'}</div>
             <div class="row" style="margin-bottom:8px"><label class="f">Tir exceptionnel (hors liste)<input data-tx="${t.id}" value="${esc(t.extra || '')}" placeholder="Nom du tir" style="width:240px"></label></div>
-            <div class="row"><label class="f">Artificier<select data-ta="${t.id}">${wOptions(t.artificierId, a => okArt(a) || a.id === t.artificierId)}</select></label>
+            <div class="row"><label class="f">Nombre de charges<input type="number" min="0" max="999" inputmode="numeric" data-tc="${t.id}" value="${t.charges ?? ''}" style="width:90px"></label>
+            <label class="f">Artificier<select data-ta="${t.id}">${wOptions(t.artificierId, a => okArt(a) || a.id === t.artificierId)}</select></label>
             <label class="f">Aide<select data-th="${t.id}">${wOptions(t.aideId)}</select></label></div>
             ${bad ? `<div class="err">${esc(art.name)} n'a pas la qualification ${req.map(q => esc(nameOf(S, 'quals', q))).join(', ')}.</div>` : ''}</div>`;
         }).join('')}
@@ -1714,12 +1715,12 @@ function pagePlan(C) {
       const ag = agentsIn(sec.id), teams = plan.teams.filter(t => t.sectorId === sec.id && teamHasTirs(t));
       return `<div class="seg"><div class="seg-h"><span class="dot" style="background:${sectorColor(S, sec.id)}"></span><b>${esc(sec.name)}</b></div>
         <div style="padding:8px 12px">
-        ${teams.length ? `<table style="table-layout:fixed;width:100%"><thead><tr><th style="width:15%">Équipe</th><th style="width:41%">Tirs</th><th style="width:22%">Artificier</th><th style="width:22%">Aide</th></tr></thead><tbody>
+        ${teams.length ? `<table style="table-layout:fixed;width:100%"><thead><tr><th style="width:14%">Équipe</th><th style="width:34%">Tirs</th><th style="width:12%">Charges</th><th style="width:20%">Artificier</th><th style="width:20%">Aide</th></tr></thead><tbody>
           ${teams.map(t => {
             const n = teamNo(S, plan, t);
             const names = S.tirs.filter(x => x.sectorId === sec.id && t.tirIds.includes(x.id)).map(x => esc(x.name))
               .concat(teamExtras(t).map(e => esc(e) + ' (exceptionnel)'));
-            return `<tr style="vertical-align:top"><td><b>Équipe ${n}</b></td><td>${names.join('<br>')}</td><td><b>${esc(agentName(S, t.artificierId))}</b></td><td>${esc(agentName(S, t.aideId))}</td></tr>`;
+            return `<tr style="vertical-align:top"><td><b>Équipe ${n}</b></td><td>${names.join('<br>')}</td><td style="text-align:center"><b>${t.charges ?? ''}</b></td><td><b>${esc(agentName(S, t.artificierId))}</b></td><td>${esc(agentName(S, t.aideId))}</td></tr>`;
           }).join('')}</tbody></table>`
           : '<div class="empty">Pas de tir prévu.</div>'}</div></div>`;
     }).join('') + (roleRows.length ? `<h3>Vigies, chauffeurs et rôles</h3><table><tbody>${roleRows.map(([r, n]) => `<tr><td style="width:40%">${esc(r)}</td><td><b>${esc(n)}</b></td></tr>`).join('')}</tbody></table>` : '')
@@ -1930,7 +1931,7 @@ app.addEventListener('change', e => {
   if (t.dataset.lvobs !== undefined) { liveRec(t.dataset.lvobs).obs = t.value.trim(); save(); toast('Observation enregistrée'); return; }
   if (t.dataset.ptime) { const p = getPlan(ui.planDate); p.times = {...(p.times || {}), [t.dataset.ptime]: t.value}; save(); render(); return; }
   if (t.id === 'planDate') { if (isDate(t.value)) { ui.planDate = t.value; render(); } return; }
-  if (t.dataset.pw || t.dataset.pws || t.dataset.tx || t.dataset.tt || t.dataset.ta || t.dataset.th || t.dataset.pv || t.dataset.pd || t.dataset.pr) {
+  if (t.dataset.pw || t.dataset.pws || t.dataset.tx || t.dataset.tt || t.dataset.ta || t.dataset.tc || t.dataset.th || t.dataset.pv || t.dataset.pd || t.dataset.pr) {
     const plan = getPlan(ui.planDate);
     if (t.dataset.pw) {
       if (t.checked) plan.workers[t.dataset.pw] = daySectors(S, db.season, ui.planDate)[t.dataset.pw] || S.sectors[0].id;
@@ -1942,6 +1943,7 @@ app.addEventListener('change', e => {
       team.tirIds = team.tirIds.filter(x => x !== tir); if (t.checked) team.tirIds.push(tir);
     }
     if (t.dataset.ta) plan.teams.find(x => x.id === t.dataset.ta).artificierId = t.value;
+    if (t.dataset.tc) { const tm = plan.teams.find(x => x.id === t.dataset.tc), n = Math.round(+t.value); if (t.value === '' || !(n >= 0)) delete tm.charges; else tm.charges = n; }
     if (t.dataset.tx) plan.teams.find(x => x.id === t.dataset.tx).extra = t.value.trim();
     if (t.dataset.th) plan.teams.find(x => x.id === t.dataset.th).aideId = t.value;
     if (t.dataset.pv) { const [id, k] = t.dataset.pv.split(':'); plan.vigies.find(x => x.id === id)[k] = t.value; }
@@ -2290,7 +2292,7 @@ function planCanvas(card) {
   const rolesT = [...card.children].find(x => x.tagName === 'TABLE');
   const roles = rolesT ? [...rolesT.querySelectorAll('tr')].map(tr => [...tr.children].map(td => td.innerText.trim())) : [];
   const cv = document.createElement('canvas'), c = cv.getContext('2d');
-  const cols = [0, 150, 560, 820], colW = [140, 400, 250, W - 2 * P - 830];
+  const cols = [0, 150, 490, 640, 850], colW = [140, 330, 140, 200, W - 2 * P - 860];
   const wrap = (txt, w, font) => {
     c.font = font; const out = [];
     for (const para of txt) { let line = ''; for (const wd of para.split(' ')) { const t = line ? line + ' ' + wd : wd; if (c.measureText(t).width > w && line) { out.push(line); line = wd; } else line = t; } out.push(line || '—'); }
@@ -2306,14 +2308,14 @@ function planCanvas(card) {
       if (paint) { c.fillStyle = s.color; c.beginPath(); c.arc(P + 10, y - 10, 10, 0, 7); c.fill(); c.fillStyle = '#0f172a'; c.font = '700 32px ' + F; c.fillText(s.name, P + 30, y); }
       y += 22;
       if (!s.rows.length) { if (paint) { c.fillStyle = '#64748b'; c.font = 'italic 26px ' + F; c.fillText(s.empty || 'Pas de tir prévu.', P, y + 26); } y += 100; continue; }
-      if (paint) { c.fillStyle = '#64748b'; c.font = '700 18px ' + F; ['ÉQUIPE', 'TIRS', 'ARTIFICIER', 'AIDE'].forEach((h, i) => c.fillText(h, P + cols[i], y + 20)); }
+      if (paint) { c.fillStyle = '#64748b'; c.font = '700 18px ' + F; ['ÉQUIPE', 'TIRS', 'CHARGES', 'ARTIFICIER', 'AIDE'].forEach((h, i) => c.fillText(h, P + cols[i], y + 20)); }
       y += 32;
       s.rows.forEach((r, k) => {
-        const cells = r.map((txt, i) => wrap(txt, colW[i], (i === 0 || i === 2 ? '700 ' : '') + '27px ' + F));
+        const cells = r.map((txt, i) => i === 2 && !txt.length ? [''] : wrap(txt, colW[i], (i === 0 || i === 2 || i === 3 ? '700 ' : '') + '27px ' + F));
         const lh = 36, hgt = Math.max(...cells.map(x => x.length)) * lh + 16;
         if (paint) {
           if (k % 2 === 0) { c.fillStyle = '#f1f5f9'; c.fillRect(P - 8, y, W - 2 * P + 16, hgt); }
-          cells.forEach((lines, i) => { c.fillStyle = '#0f172a'; c.font = (i === 0 || i === 2 ? '700 ' : '') + '27px ' + F; lines.forEach((ln, j) => c.fillText(ln, P + cols[i], y + 34 + j * lh)); });
+          cells.forEach((lines, i) => { c.fillStyle = '#0f172a'; c.font = (i === 0 || i === 2 || i === 3 ? '700 ' : '') + '27px ' + F; lines.forEach((ln, j) => c.fillText(ln, P + cols[i], y + 34 + j * lh)); });
         }
         y += hgt;
       });
